@@ -1,3 +1,5 @@
+import re
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -13,6 +15,16 @@ username_model_field = User._meta.get_field(User.USERNAME_FIELD)
 
 def _single_spaces(value):
     return " ".join(value.split())
+
+
+def unique_username_from_email(email):
+    # Akun Google dari app tidak melewati langkah membuat username, jadi username dibuat dari email.
+    base = re.sub(r"[^\w.@+-]", "", email.split("@", 1)[0])[: username_model_field.max_length - 6] or "pengguna"
+    username, suffix = base, 1
+    while User.objects.filter(**{f"{User.USERNAME_FIELD}__iexact": username}).exists():
+        suffix += 1
+        username = f"{base}{suffix}"
+    return username
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -49,6 +61,10 @@ class RegisterSerializer(serializers.Serializer):
         user = User.objects.create_user(**validated_data)
         Profile.objects.create(user=user)
         return user
+
+
+class GoogleLoginSerializer(serializers.Serializer):
+    id_token = serializers.CharField(max_length=4096, trim_whitespace=True)
 
 
 class LoginSerializer(serializers.Serializer):
