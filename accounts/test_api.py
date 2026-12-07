@@ -37,17 +37,34 @@ class AccountsRestApiTests(TestCase):
         self.assertEqual(reverse("accounts_api:login"), "/api/accounts/login/")
         self.assertEqual(reverse("accounts_api:profile"), "/api/accounts/profile/")
 
-    def test_register_creates_user_and_empty_profile(self):
+    def test_register_creates_account_and_signs_in(self):
+        old_token = self.csrf()
         response = self.post("register", {
             "username": "pengguna", "email": "Pengguna@Example.com", "password": "Rahasia-Kuat-2026",
-        })
+        }, old_token)
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(username="pengguna")
         self.assertEqual(user.email, "pengguna@example.com")
         self.assertTrue(user.check_password("Rahasia-Kuat-2026"))
         self.assertTrue(Profile.objects.filter(user=user, domicile="").exists())
-        # Register tidak langsung membuat sesi; pengguna lanjut ke Login.
-        self.assertEqual(self.client.get(reverse("accounts_api:profile")).status_code, 401)
+        # Revisi app: setelah register pengguna langsung masuk ke halaman utama.
+        self.assertNotEqual(response.data["csrfToken"], old_token)
+        self.assertEqual(response.data["profile"], {
+            "username": "pengguna", "email": "pengguna@example.com", "full_name": "",
+            "domicile": "", "social_contact": "", "is_complete": False,
+        })
+        self.assertEqual(self.client.get(reverse("accounts_api:profile")).status_code, 200)
+
+    def test_register_session_can_save_profile_with_returned_token(self):
+        response = self.post("register", {
+            "username": "pengguna", "email": "pengguna@example.com", "password": "Rahasia-Kuat-2026",
+        })
+        response = self.client.patch(
+            reverse("accounts_api:profile"), {"domicile": "Depok"}, format="json",
+            HTTP_X_CSRFTOKEN=response.data["csrfToken"],
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["domicile"], "Depok")
 
     def test_register_rejects_duplicates_and_weak_password(self):
         self.make_user()
