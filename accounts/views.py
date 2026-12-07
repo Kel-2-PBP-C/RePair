@@ -34,6 +34,7 @@ from .middleware import google_profile_complete
 logger = logging.getLogger(__name__)
 
 
+# KUIS: Navigasi Akun - Memvalidasi tujuan redirect internal dan mencegah kembali berulang ke halaman autentikasi.
 def _safe_next(request, target):
     auth_paths = {reverse(f"accounts:{name}") for name in ("auth", "login", "register", "logout", "google_login", "google_callback", "google_link", "credentials", "complete_profile")}
     if target and target.startswith('/') and not target.startswith('//') and url_has_allowed_host_and_scheme(
@@ -43,11 +44,13 @@ def _safe_next(request, target):
     return reverse("core:landing")
 
 
+# KUIS: Navigasi Akun - Membaca parameter next dari POST atau GET lalu memvalidasi tujuan dengan _safe_next.
 def _next_url(request):
     target = request.POST.get("next") or request.GET.get("next", "")
     return _safe_next(request, target)
 
 
+# KUIS: Lengkapi Profil - Menandai peninjauan profil dalam sesi dan mengarahkan pengguna ke halaman onboarding.
 def _start_profile_review(request, next_url):
     request.session[google_auth.PROFILE_REVIEW_KEY] = request.user.pk
     request.session['google_profile_next'] = _safe_next(request, next_url)
@@ -55,6 +58,7 @@ def _start_profile_review(request, next_url):
     return redirect('accounts:complete_profile')
 
 
+# KUIS: Landing Akun - Menampilkan halaman awal Google atau mengarahkan pengguna menurut mode autentikasi dan status login.
 @require_http_methods(["GET", "HEAD"])
 def entry(request):
     if django_settings.GOOGLE_ONLY_AUTH:
@@ -65,6 +69,7 @@ def entry(request):
     return redirect("core:landing" if request.user.is_authenticated else "accounts:auth")
 
 
+# KUIS: Login Register Lama - Memproses form akun lokal, memulai sesi, dan menampilkan template legacy ketika dibutuhkan.
 def _auth(request, mode):
     next_url = _next_url(request)
     if request.user.is_authenticated:
@@ -91,6 +96,7 @@ def _auth(request, mode):
         "auth_form": form, "auth_mode": mode, "next_url": next_url,
     })
 
+# KUIS: Login Google - Menampilkan pintu masuk akun dan memilih alur Google atau alur lokal berdasarkan konfigurasi.
 @require_http_methods(["GET", "POST"])
 def auth(request):
     if django_settings.GOOGLE_ONLY_AUTH:
@@ -106,6 +112,7 @@ def auth(request):
     return _auth(request, "register" if mode == "register" else "login")
 
 
+# KUIS: Login Register Lama - Mengarahkan URL lama ke layar autentikasi utama atau memproses form lokal jika diizinkan.
 def _legacy_auth(request, mode):
     if django_settings.GOOGLE_ONLY_AUTH:
         if request.method == 'POST':
@@ -119,16 +126,19 @@ def _legacy_auth(request, mode):
     return redirect(f"{reverse('accounts:auth')}?{urlencode(query)}")
 
 
+# KUIS: Login Lama - Meneruskan endpoint login ke penanganan autentikasi lama yang mengikuti konfigurasi proyek.
 @require_http_methods(["GET", "POST"])
 def login(request):
     return _legacy_auth(request, "login")
 
 
+# KUIS: Register Lama - Meneruskan endpoint register ke penanganan pendaftaran lama yang mengikuti konfigurasi proyek.
 @require_http_methods(["GET", "POST"])
 def register(request):
     return _legacy_auth(request, "register")
 
 
+# KUIS: Login Google - Memulai login atau verifikasi ulang Google dan menangani kegagalan layanan awal.
 @require_http_methods(['GET'])
 def google_login(request):
     reauth = request.user.is_authenticated and request.GET.get('reauth') == '1'
@@ -147,11 +157,13 @@ def google_login(request):
     return redirect('accounts:auth')
 
 
+# KUIS: Log Google - Mencatat tahap kegagalan dan ID korelasi tanpa mencetak token atau detail provider.
 def _log_google_failure(stage):
 
     logger.warning('Google login failed stage=%s correlation=%s', stage, uuid.uuid4().hex)
 
 
+# KUIS: Login Google - Mengembalikan respons 503 dan menghapus cookie sesi ketika penyimpanan login gagal.
 def _google_unavailable(request):
     # Jangan flush session saat storage gagal; SessionMiddleware tidak menyimpan respons 503.
     _log_google_failure('storage')
@@ -169,6 +181,7 @@ def _google_unavailable(request):
     return response
 
 
+# KUIS: Login Google - Memverifikasi callback, memulai sesi, lalu memilih penautan akun, kredensial, atau peninjauan profil.
 @require_http_methods(['GET'])
 def google_callback(request):
     if request.user.is_authenticated and not request.session.get(google_auth.TRANSACTION_KEY):
@@ -223,6 +236,7 @@ def google_callback(request):
     return redirect('accounts:auth')
 
 
+# KUIS: Tautkan Google - Menampilkan form akun lama, menangani pembatalan, dan membuka sesi setelah penautan berhasil.
 @require_http_methods(['GET', 'POST'])
 def google_link(request):
     if request.user.is_authenticated:
@@ -256,6 +270,7 @@ def google_link(request):
         return _google_unavailable(request)
 
 
+# KUIS: Kredensial RePair - Membuat password baru atau memverifikasi username/password lama dengan batas percobaan sebelum onboarding.
 @login_required
 @require_http_methods(['GET', 'POST'])
 def credentials(request):
@@ -334,6 +349,7 @@ def credentials(request):
         return _google_unavailable(request)
 
 
+# KUIS: Lengkapi Profil - Menyimpan username, lokasi, dan kategori atau memproses Lewati Dulu tanpa menyimpan input parsial.
 @login_required
 @require_http_methods(['GET', 'POST'])
 def complete_profile(request):
@@ -362,6 +378,7 @@ def complete_profile(request):
     return render(request, 'accounts/complete_profile.html', {'completion_form': form})
 
 
+# KUIS: Profil dan Settings - Menampilkan profil serta memproses edit profil, preferensi, ganti password, dan hapus akun.
 @login_required
 @require_http_methods(["GET", "POST"])
 def profile(request):
@@ -464,12 +481,14 @@ def profile(request):
     })
 
 
+# KUIS: Settings - Mengarahkan URL pengaturan ke bagian settings pada halaman profil.
 @login_required
 @require_http_methods(["GET"])
 def settings(request):
     return redirect(f"{reverse('accounts:profile')}#settings")
 
 
+# KUIS: Logout - Mengakhiri sesi browser saat ini melalui POST dan mengarahkan pengguna ke halaman autentikasi.
 @require_POST
 def logout(request):
     auth_logout(request)

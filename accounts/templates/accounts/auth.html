@@ -58,11 +58,13 @@
 {% endblock %}
 {% block extra_js %}
 <script>
+    // KUIS: Login Google - Menyiapkan status tombol Google dan pencegahan klik ganda pada halaman autentikasi.
     (() => {
         const link = document.getElementById('google-login');
         if (!link) return;
         const label = link.querySelector('[data-google-label]');
         const status = document.getElementById('google-login-status');
+        // KUIS: Login Google - Menandai tombol sibuk saat navigasi dimulai tanpa mengganggu klik pembuka tab baru.
         link.addEventListener('click', (event) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             if (link.getAttribute('aria-busy') === 'true') {
@@ -74,6 +76,7 @@
             label.textContent = 'Mengarahkan ke Google…';
             status.textContent = 'Halaman pemilihan akun Google sedang dibuka.';
         });
+        // KUIS: Login Google - Memulihkan tombol dan status ketika halaman muncul kembali dari riwayat browser.
         window.addEventListener('pageshow', () => {
             link.removeAttribute('aria-busy');
             link.removeAttribute('aria-disabled');

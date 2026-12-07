@@ -8,6 +8,7 @@ from django.db import transaction
 from .models import GoogleAccountLinkChallenge, GoogleIdentity, GoogleLoginAttempt
 
 
+# KUIS: Hapus Akun - Memeriksa ulang password atau bukti Google, menghapus sesi, lalu menghapus user dan relasi CASCADE secara atomik.
 @transaction.atomic
 def permanently_delete_account(*, user_id, password, google_authenticated=False, session_key=None):
     User = get_user_model()

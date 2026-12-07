@@ -1,3 +1,4 @@
+# KUIS: Staging Fitur - Memilih berkas Navbar atau Accounts untuk staging tanpa melakukan commit dan push.
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('Navbar', 'Accounts')]
@@ -7,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
+# KUIS: Pengaman Staging - Menjalankan Git pada akar repository dan menghentikan script jika perintah gagal.
 function Invoke-ProjectGit {
     param([string[]]$GitArguments)
     & git --no-pager -C $repoRoot @GitArguments
@@ -15,6 +17,7 @@ function Invoke-ProjectGit {
     }
 }
 
+# KUIS: Staging Fitur - Memastikan branch aktif sesuai fitur Navbar atau Accounts yang dipilih.
 $expectedBranch = if ($Feature -eq 'Navbar') {
     'feat/shared-navbar'
 } else {
@@ -25,6 +28,7 @@ if ($actualBranch -ne $expectedBranch) {
     throw "Branch aktif '$actualBranch'. Jalankan script dari folder branch '$expectedBranch'."
 }
 
+# KUIS: Cakupan Staging - Menentukan daftar berkas bersama dan berkas tambahan milik modul akun.
 $sharedPaths = @(
     '.gitignore', '.gitattributes', '.githooks/pre-commit', '.githooks/pre-push',
     'scripts/check_git_safety.py', 'scripts/test_git_safety.py',
@@ -54,6 +58,7 @@ $paths = @($sharedPaths)
 if ($Feature -eq 'Accounts') { $paths += $accountPaths }
 
 # Never silently include somebody else's already-staged changes.
+# KUIS: Pengaman Staging - Menolak berkas yang sudah di-stage apabila berada di luar daftar fitur.
 $alreadyStaged = @(Invoke-ProjectGit -GitArguments @('diff', '--cached', '--name-only'))
 foreach ($file in $alreadyStaged) {
     $owned = $false
@@ -73,6 +78,7 @@ foreach ($file in $sharedPaths) {
         throw "Berkas bersama belum tersedia: $file. Staging dihentikan."
     }
 }
+# KUIS: Pemilihan Berkas - Menyaring path fitur yang tersedia sebelum menambahkannya ke index Git.
 $existingPaths = @($paths | Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) })
 Invoke-ProjectGit -GitArguments (@('add', '--') + $existingPaths)
 Invoke-ProjectGit -GitArguments @('update-index', '--chmod=+x', '--', '.githooks/pre-commit', '.githooks/pre-push')
@@ -81,8 +87,10 @@ $pythonCandidates = @(
     (Join-Path $repoRoot '.venv/Scripts/python.exe'),
     (Join-Path (Split-Path -Parent $repoRoot) '.venv/Scripts/python.exe')
 )
+# KUIS: Pengaman Git - Memilih executable Python proyek pertama yang tersedia untuk memeriksa index.
 $python = $pythonCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $python) { $python = 'python' }
+# KUIS: Validasi Staging - Menjalankan pemindai index lalu menampilkan pemeriksaan whitespace dan ringkasan perubahan.
 Push-Location -LiteralPath $repoRoot
 try {
     & $python (Join-Path $repoRoot 'scripts/check_git_safety.py') --index

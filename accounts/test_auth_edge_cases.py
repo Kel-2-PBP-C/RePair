@@ -29,6 +29,7 @@ User = get_user_model()
 
 @override_settings(**GOOGLE_SETTINGS)
 class GoogleConfigurationTests(SimpleTestCase):
+    # KUIS: Uji konfigurasi Google - menerima callback HTTPS atau HTTP lokal, serta menolak alamat dan komponen URL yang tidak aman.
     def test_callback_configuration_only_allows_https_or_local_development(self):
         cases = (
             ("https://repair.example/accounts/google/callback/", True, True),
@@ -47,6 +48,7 @@ class GoogleConfigurationTests(SimpleTestCase):
                 with override_settings(GOOGLE_REDIRECT_URI=uri, PRODUCTION=production):
                     self.assertEqual(google_auth.configured(), expected)
 
+    # KUIS: Uji konfigurasi Google - menonaktifkan login bila client ID atau client secret kosong.
     def test_missing_client_credentials_disable_google_login(self):
         for field in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
             with self.subTest(field=field), override_settings(**{field: ""}):
@@ -57,6 +59,7 @@ class GoogleConfigurationTests(SimpleTestCase):
 class GoogleAuthenticationBoundaryTests(TestCase):
     password = "RakitAkun!729Biru"
 
+    # KUIS: Uji login Google - menyiapkan request dengan pengguna dan sesi database untuk menguji batas autentikasi.
     def make_request(self, *, user=None):
         request = RequestFactory().get(reverse("accounts:google_login"))
         request.user = user or AnonymousUser()
@@ -64,6 +67,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         request.session.create()
         return request
 
+    # KUIS: Uji login Google - membuat akun dan profil uji dengan pilihan identitas Google serta password yang dapat dipakai.
     def make_user(self, *, google=False, usable=True):
         user = User.objects.create_user(
             username="member", email="member@example.com",
@@ -74,6 +78,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
             GoogleIdentity.objects.create(user=user, subject="subject-member", email=user.email)
         return user
 
+    # KUIS: Uji pembatasan login - menolak percobaan kesebelas pada sesi yang sama sebelum menghubungi Google.
     def test_login_limit_is_per_session_and_rejects_provider_call(self):
         request = self.make_request()
         now = timezone.now()
@@ -94,6 +99,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         self.assertNotIn(google_auth.TRANSACTION_KEY, request.session)
         self.assertEqual(GoogleLoginAttempt.objects.count(), 10)
 
+    # KUIS: Uji login Google - membersihkan percobaan kedaluwarsa dan state Google lama sambil mempertahankan state provider lain.
     def test_new_login_removes_expired_attempts_and_only_google_session_state(self):
         request = self.make_request()
         request.session["_state_google_old"] = {"private": "old-provider-state"}
@@ -116,6 +122,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         self.assertFalse(GoogleLoginAttempt.objects.filter(state_digest=google_auth.digest("expired")).exists())
         self.assertEqual(GoogleLoginAttempt.objects.count(), 1)
 
+    # KUIS: Uji pendaftaran Google - mengabaikan nama bukan teks dan membatasi panjang nama dari provider menjadi 150 karakter.
     def test_account_creation_handles_nontext_names_and_caps_provider_name_length(self):
         for index, name in enumerate((None, {"unexpected": "object"}, "  " + "A" * 200 + "  ")):
             with self.subTest(name_type=type(name).__name__):
@@ -127,6 +134,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
                 self.assertEqual(user.google_identity.email, user.email)
                 self.assertFalse(user.profile.onboarding_completed)
 
+    # KUIS: Uji pendaftaran serentak - memakai pemilik subject yang sudah dibuat request lain tanpa menggandakan akun.
     def test_concurrent_identity_creation_returns_existing_subject_owner(self):
         user = self.make_user(google=True)
         # The first lookup represents the snapshot before the other request commits.
@@ -142,6 +150,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         self.assertEqual(GoogleIdentity.objects.count(), 1)
         self.assertEqual(Profile.objects.count(), 1)
 
+    # KUIS: Uji penautan Google - menolak memulai challenge untuk akun yang hilang atau dinonaktifkan.
     def test_link_cannot_start_after_user_is_removed_or_loses_eligibility(self):
         user = self.make_user()
         claims = {"subject": "subject-member", "email": user.email}
@@ -154,6 +163,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
                 self.assertNotIn(google_auth.LINK_SESSION_KEY, request.session)
                 self.assertFalse(GoogleAccountLinkChallenge.objects.exists())
 
+    # KUIS: Uji penautan Google - memeriksa ulang masa berlaku dan status terpakai saat form diselesaikan.
     def test_complete_link_rechecks_expiry_and_consumption_after_page_was_opened(self):
         user = self.make_user()
         request = self.make_request()
@@ -175,12 +185,14 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         challenge.refresh_from_db()
         self.assertEqual(challenge.failed_attempts, 0)
 
+    # KUIS: Uji penautan Google - menolak penyelesaian tanpa challenge dan tidak membuat identitas.
     def test_complete_link_without_a_challenge_never_authenticates(self):
         request = self.make_request()
         with self.assertRaisesMessage(google_auth.GoogleLoginError, "Sesi penautan tidak valid"):
             google_auth.complete_account_link(request, self.password, "member")
         self.assertFalse(GoogleIdentity.objects.exists())
 
+    # KUIS: Uji pembatasan penautan - memeriksa kembali batas percobaan saat password dikirim.
     def test_link_attempt_limit_is_checked_again_when_a_form_is_submitted(self):
         user = self.make_user()
         request = self.make_request()
@@ -197,6 +209,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         self.assertIsNone(challenge.consumed_at)
         self.assertFalse(GoogleIdentity.objects.exists())
 
+    # KUIS: Uji penautan serentak - membatalkan perubahan challenge ketika pembuatan identitas berbenturan.
     def test_identity_collision_rolls_back_link_consumption_and_attempt_counter(self):
         user = self.make_user()
         request = self.make_request()
@@ -213,6 +226,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         self.assertIsNone(challenge.consumed_at)
         self.assertFalse(GoogleIdentity.objects.exists())
 
+    # KUIS: Uji penautan serentak - memberi pesan aman saat akun hilang sebelum penguncian baris database.
     def test_user_deleted_between_link_snapshot_and_lock_returns_safe_error(self):
         user = self.make_user()
         request = self.make_request()
@@ -225,6 +239,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
                 google_auth.complete_account_link(request, self.password, user.username)
         self.assertFalse(GoogleIdentity.objects.exists())
 
+    # KUIS: Uji verifikasi kredensial - menolak penanda sesi rusak, hash palsu, dan penanda untuk pengguna anonim.
     def test_credentials_marker_rejects_malformed_and_foreign_hashes(self):
         user = self.make_user(google=True)
         request = self.make_request(user=user)
@@ -239,6 +254,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
         request.user = AnonymousUser()
         self.assertFalse(google_auth.credentials_complete(request))
 
+    # KUIS: Uji verifikasi ulang Google - menolak penanda bukan objek serta waktu autentikasi NaN.
     def test_recent_auth_rejects_non_mapping_markers_and_nan(self):
         request = self.make_request(user=self.make_user())
         for marker in ([], "recent", None, {"user_id": request.user.pk, "time": float("nan")}):
@@ -251,6 +267,7 @@ class GoogleAuthenticationBoundaryTests(TestCase):
 class AccountViewRecoveryTests(TestCase):
     password = "RakitAkun!729Biru"
 
+    # KUIS: Uji pemulihan akun - menyiapkan akun aktif dan profil tersimpan sebagai keadaan awal setiap skenario.
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user(
@@ -258,6 +275,7 @@ class AccountViewRecoveryTests(TestCase):
         )
         cls.profile = Profile.objects.create(user=cls.user, domicile="Depok", birth_date="2003-05-04")
 
+    # KUIS: Uji pemulihan akun - menyiapkan sesi login, bukti Google terbaru, dan penanda kredensial sesuai kebutuhan skenario.
     def sign_in(self, *, google=False, credentials=True):
         if google:
             GoogleIdentity.objects.create(user=self.user, subject="subject-member", email=self.user.email)
@@ -268,6 +286,7 @@ class AccountViewRecoveryTests(TestCase):
             google_auth.mark_credentials_complete(SimpleNamespace(user=self.user, session=session))
         session.save()
 
+    # KUIS: Uji halaman login - menampilkan kesiapan Google dan mempertahankan tujuan internal yang aman bagi tamu.
     def test_guest_auth_page_renders_google_configuration_and_safe_destination(self):
         response = self.client.get(reverse("accounts:auth"), {"next": "/posts/?sort=newest"})
         self.assertEqual(response.status_code, 200)
@@ -275,6 +294,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertTrue(response.context["google_configured"])
         self.assertEqual(response.context["next_url"], "/posts/?sort=newest")
 
+    # KUIS: Uji login Google - mengalihkan endpoint login/register lama ke halaman Google sambil mempertahankan tujuan internal.
     def test_google_only_legacy_get_redirect_preserves_safe_destination(self):
         from urllib.parse import parse_qs, urlsplit
 
@@ -285,6 +305,7 @@ class AccountViewRecoveryTests(TestCase):
                 self.assertEqual(urlsplit(response.url).path, reverse("accounts:auth"))
                 self.assertEqual(parse_qs(urlsplit(response.url).query), {"next": ["/posts/"]})
 
+    # KUIS: Uji login lama - mempertahankan mode login/register dan mengganti tujuan eksternal dengan landing.
     @override_settings(GOOGLE_ONLY_AUTH=False)
     def test_legacy_get_redirect_preserves_mode_and_sanitizes_destination(self):
         from urllib.parse import parse_qs, urlsplit
@@ -298,6 +319,7 @@ class AccountViewRecoveryTests(TestCase):
                     "mode": [endpoint], "next": [reverse("core:landing")],
                 })
 
+    # KUIS: Uji gangguan Google - membersihkan state dan mencatat tahap kegagalan tanpa membocorkan detail jaringan.
     def test_google_start_network_error_returns_safe_feedback_and_clears_state(self):
         session = self.client.session
         session[google_auth.TRANSACTION_KEY] = {"state": "stale"}
@@ -312,6 +334,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertIn("stage=start", captured.output[0])
         self.assertNotIn("private-provider-message", " ".join(captured.output))
 
+    # KUIS: Uji gangguan penyimpanan login - mengembalikan 503 dan menghapus cookie sesi tanpa menampilkan detail database.
     def test_google_start_storage_error_expires_browser_session(self):
         with patch("accounts.google_auth.begin_login", side_effect=DatabaseError("private-db-error")):
             with self.assertLogs("accounts.views", level="WARNING"):
@@ -321,6 +344,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertFalse(response.wsgi_request.user.is_authenticated)
         self.assertNotContains(response, "private-db-error", status_code=503)
 
+    # KUIS: Uji sesi login aktif - mengalihkan endpoint Google tanpa autentikasi ulang dan mempertahankan identitas pengguna.
     def test_signed_in_google_endpoints_without_reauth_preserve_existing_session(self):
         self.sign_in()
         with patch("accounts.google_auth.begin_login") as begin, patch("accounts.google_auth.consume_login") as consume:
@@ -333,6 +357,7 @@ class AccountViewRecoveryTests(TestCase):
             consume.assert_not_called()
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji pendaftaran serentak - menampilkan kesalahan username tanpa login ketika penyimpanan akun berbenturan.
     @override_settings(GOOGLE_ONLY_AUTH=False)
     def test_registration_username_race_returns_form_error_without_authentication(self):
         data = {
@@ -347,6 +372,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertNotIn(SESSION_KEY, self.client.session)
         self.assertFalse(User.objects.filter(username="new-member").exists())
 
+    # KUIS: Uji edit profil serentak - mempertahankan data lama dan menandai username saat penyimpanan berbenturan.
     def test_profile_username_race_keeps_database_and_displays_field_error(self):
         self.sign_in()
         with patch("accounts.views.ProfileForm.save", side_effect=IntegrityError("duplicate")):
@@ -361,6 +387,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertEqual(self.user.username, "member")
         self.assertEqual(self.profile.domicile, "Depok")
 
+    # KUIS: Uji Lengkapi Profil serentak - mempertahankan username lama serta penanda review ketika username berbenturan.
     def test_onboarding_username_race_retains_pending_review(self):
         self.sign_in(google=True)
         session = self.client.session
@@ -376,6 +403,7 @@ class AccountViewRecoveryTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.username, "member")
 
+    # KUIS: Uji akun lama - mengarahkan permintaan Lengkapi Profil ke Settings tanpa mengubah status onboarding.
     def test_legacy_user_onboarding_redirects_to_profile_without_changes(self):
         self.sign_in()
         response = self.client.post(reverse("accounts:complete_profile"), {"action": "skip"})
@@ -383,6 +411,7 @@ class AccountViewRecoveryTests(TestCase):
         self.profile.refresh_from_db()
         self.assertFalse(self.profile.onboarding_completed)
 
+    # KUIS: Uji ubah password - mempertahankan password lama dan sesi login jika penyimpanan database gagal.
     def test_password_database_failure_preserves_password_and_session(self):
         self.sign_in()
         with patch.object(User, "save", side_effect=DatabaseError("write unavailable")):
@@ -396,6 +425,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertTrue(self.user.check_password(self.password))
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji hapus akun - mempertahankan akun serta sesi saat pemeriksaan ulang kredensial menolak penghapusan.
     def test_delete_revalidation_failure_preserves_account_and_reports_error(self):
         self.sign_in()
         with patch("accounts.views.permanently_delete_account", side_effect=ValidationError("Verifikasi ulang diperlukan.")):
@@ -407,6 +437,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji pembuatan kredensial - tidak menyimpan username/password atau menandai sesi lengkap ketika username berbenturan.
     def test_credential_setup_username_race_does_not_mark_session_complete(self):
         self.user.set_unusable_password()
         self.user.save(update_fields=["password"])
@@ -422,6 +453,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertFalse(self.user.has_usable_password())
         self.assertEqual(self.user.username, "member")
 
+    # KUIS: Uji penyimpanan kredensial - memberi 503 dan menghapus identitas browser ketika penyimpanan profil gagal.
     def test_credential_storage_failure_clears_browser_identity(self):
         self.sign_in(google=True, credentials=False)
         with patch.object(Profile, "save", side_effect=DatabaseError("write unavailable")):
@@ -434,10 +466,12 @@ class AccountViewRecoveryTests(TestCase):
         self.assertNotIn(google_auth.CREDENTIALS_KEY, response.wsgi_request.session)
         self.assertEqual(response.cookies["sessionid"]["max-age"], 0)
 
+    # KUIS: Uji aktivasi akun - menolak kredensial dan mengeluarkan sesi jika akun dinonaktifkan sesudah validasi form.
     def test_credential_submission_rechecks_activation_after_form_validation(self):
         self.sign_in(google=True, credentials=False)
         original_validate = GoogleCredentialsForm.is_valid
 
+        # KUIS: Uji aktivasi akun - mensimulasikan akun menjadi nonaktif tepat setelah validasi form kredensial.
         def deactivate_after_validation(form):
             valid = original_validate(form)
             User.objects.filter(pk=self.user.pk).update(is_active=False)
@@ -452,6 +486,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertNotIn(SESSION_KEY, self.client.session)
         self.assertNotIn(google_auth.CREDENTIALS_KEY, self.client.session)
 
+    # KUIS: Uji kredensial serentak - mempertahankan password yang lebih dahulu tersimpan dan meminta login ulang.
     def test_concurrent_credential_setup_preserves_first_password_and_requires_new_login(self):
         self.user.set_unusable_password()
         self.user.save(update_fields=["password"])
@@ -459,6 +494,7 @@ class AccountViewRecoveryTests(TestCase):
         original_validate = GoogleCredentialsForm.is_valid
         concurrent_password = "ConcurrentSecret!743Green"
 
+        # KUIS: Uji kredensial serentak - mensimulasikan request lain menyimpan hash password setelah form divalidasi.
         def configure_after_validation(form):
             valid = original_validate(form)
             User.objects.filter(pk=self.user.pk).update(password=make_password(concurrent_password))
@@ -475,6 +511,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertEqual(self.user.username, "member")
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji verifikasi kredensial - mengalihkan sesi yang sudah lengkap ke tujuan tersimpan lalu menghapus tujuan sementara.
     def test_completed_credentials_redirect_to_saved_destination_without_review(self):
         self.sign_in(google=True)
         session = self.client.session
@@ -484,6 +521,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertRedirects(response, "/posts/?sort=oldest", fetch_redirect_response=False)
         self.assertNotIn("google_credentials_next", self.client.session)
 
+    # KUIS: Uji ubah password Google - menolak aksi perubahan password pada akun yang belum mempunyai password RePair.
     def test_google_account_without_password_cannot_use_password_change_action(self):
         self.user.set_unusable_password()
         self.user.save(update_fields=["password"])
@@ -496,10 +534,12 @@ class AccountViewRecoveryTests(TestCase):
         self.user.refresh_from_db()
         self.assertFalse(self.user.has_usable_password())
 
+    # KUIS: Uji ubah password serentak - keluar dari sesi tanpa menimpa password bila akun dinonaktifkan setelah validasi.
     def test_password_change_after_concurrent_deactivation_logs_out_without_writing_password(self):
         self.sign_in()
         original_validate = PasswordChangeForm.is_valid
 
+        # KUIS: Uji ubah password serentak - mensimulasikan penonaktifan akun setelah form perubahan password dinyatakan valid.
         def deactivate_after_validation(form):
             valid = original_validate(form)
             User.objects.filter(pk=self.user.pk).update(is_active=False)
@@ -515,6 +555,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertTrue(self.user.check_password(self.password))
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji callback Google - menyiapkan transaksi callback dan pilihan autentikasi ulang sambil membersihkan bukti sebelumnya.
     def callback_context(self, *, reauth):
         session = self.client.session
         session[google_auth.TRANSACTION_KEY] = {"state": "pending"}
@@ -522,6 +563,7 @@ class AccountViewRecoveryTests(TestCase):
         session.save()
         return {"user_id": self.user.pk if reauth else None, "next": reverse("core:landing")}
 
+    # KUIS: Uji callback Google - mencegah callback login biasa mengganti akun yang sudah aktif dalam sesi.
     def test_normal_callback_cannot_switch_an_already_authenticated_account(self):
         self.sign_in()
         context = self.callback_context(reauth=False)
@@ -535,10 +577,12 @@ class AccountViewRecoveryTests(TestCase):
         self.assertNotIn(google_auth.REAUTH_KEY, self.client.session)
         self.assertNotIn(google_auth.TRANSACTION_KEY, self.client.session)
 
+    # KUIS: Uji verifikasi ulang Google - memeriksa ulang status aktif akun setelah pertukaran data dengan provider.
     def test_reauthentication_rechecks_account_activation_after_google_verification(self):
         self.sign_in(google=True)
         context = self.callback_context(reauth=True)
 
+        # KUIS: Uji verifikasi ulang Google - mensimulasikan penonaktifan akun saat klaim Google sedang diverifikasi.
         def deactivate_during_exchange(request, context):
             request.user.is_active = False
             User.objects.filter(pk=self.user.pk).update(is_active=False)
@@ -552,6 +596,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertNotIn(google_auth.REAUTH_KEY, self.client.session)
         self.assertNotIn(google_auth.TRANSACTION_KEY, self.client.session)
 
+    # KUIS: Uji verifikasi ulang Google - mengarahkan profil belum lengkap ke onboarding dan menyimpan tujuan sesudahnya.
     def test_reauthentication_of_incomplete_profile_returns_to_onboarding(self):
         self.sign_in(google=True)
         context = self.callback_context(reauth=True)
@@ -564,6 +609,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertEqual(self.client.session["google_profile_next"], reverse("core:landing"))
         self.assertEqual(self.client.session[google_auth.REAUTH_KEY]["user_id"], self.user.pk)
 
+    # KUIS: Uji middleware kredensial - membatasi URL yang belum dikenal serta memilih tujuan aman tanpa mengulang payload POST.
     def test_unknown_path_and_post_are_gated_with_safe_return_destination(self):
         self.sign_in(google=True, credentials=False)
         response = self.client.get("/missing-private-page/?filter=book")
@@ -573,6 +619,7 @@ class AccountViewRecoveryTests(TestCase):
         self.assertRedirects(response, reverse("accounts:credentials"), fetch_redirect_response=False)
         self.assertEqual(self.client.session["google_credentials_next"], reverse("core:landing"))
 
+    # KUIS: Uji middleware Lengkapi Profil - tidak mengulang payload POST atau menimpa tujuan review yang telah tersimpan.
     def test_profile_review_gate_does_not_replay_post_payload_or_replace_saved_destination(self):
         self.sign_in(google=True)
         session = self.client.session

@@ -2,6 +2,7 @@ from django.conf import settings
 from django.urls import NoReverseMatch, reverse
 
 
+# KUIS: Navbar - Mencari URL pertama yang terdaftar dari beberapa nama route opsional.
 def _optional_url(*names):
     for name in names:
         if not name:
@@ -13,6 +14,7 @@ def _optional_url(*names):
     return None
 
 
+# KUIS: Navbar - Menentukan menu aktif dari path yang sama atau subpath dengan batas segmen.
 def _is_active(request, url):
     return bool(url) and (
         request.path == url
@@ -20,6 +22,7 @@ def _is_active(request, url):
     )
 
 
+# KUIS: Navbar - Menyediakan URL, ikon, dan status aktif Home, Cart, Posts, dan Settings sesuai sesi pengguna.
 def navigation(request):
     home_url = _optional_url("core:landing")
     cart_url = _optional_url(

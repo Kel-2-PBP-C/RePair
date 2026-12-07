@@ -28,6 +28,7 @@ class GoogleMemberJourneyTests(TestCase):
     password = "SepedaLangit!782Biru"
     new_password = "KameraHujan!953Hijau"
 
+    # KUIS: Test Alur Akun - Menyiapkan client dengan CSRF aktif dan pengganti layanan Google.
     def setUp(self):
         self.client = Client(enforce_csrf_checks=True)
         self.provider = Mock()
@@ -38,6 +39,7 @@ class GoogleMemberJourneyTests(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    # KUIS: Test Login Google - Menjalankan redirect dan callback Google tiruan dengan state serta nonce sesi.
     def google_login(self):
         response = self.client.get(reverse("accounts:google_login"))
         self.assertRedirects(response, "https://accounts.google.com/o/oauth2/v2/auth", fetch_redirect_response=False)
@@ -55,6 +57,7 @@ class GoogleMemberJourneyTests(TestCase):
         })
         self.assertRedirects(response, reverse("accounts:credentials"))
 
+    # KUIS: Test Form Akun - Mengambil cookie CSRF terbaru lalu mengirim form memakai token tersebut.
     def post_form(self, name, data):
         # GET the page first, as a browser does, to receive a current CSRF cookie.
         self.assertEqual(self.client.get(reverse(name)).status_code, 200)
@@ -62,6 +65,7 @@ class GoogleMemberJourneyTests(TestCase):
             **data, "csrfmiddlewaretoken": self.client.cookies["csrftoken"].value,
         })
 
+    # KUIS: Test Alur Akun - Menguji register, navigasi, perubahan profil dan password, login ulang, serta penghapusan data terkait.
     def test_google_member_can_register_navigate_update_relogin_and_delete(self):
         self.assertContains(self.client.get(reverse("home")), "Google")
         self.google_login()

@@ -20,6 +20,7 @@ class AccountTests(TestCase):
     password = "RakitAkun!729Biru"
     replacement_password = "GantiSandi!938Hijau"
 
+    # KUIS: Uji akun lama - menyiapkan akun dengan password serta profil lengkap sebagai data awal pengujian.
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user(
@@ -29,6 +30,7 @@ class AccountTests(TestCase):
             user=cls.user, domicile="Depok", birth_date="2003-05-04", social_contact="@noe"
         )
 
+    # KUIS: Uji registrasi lama - menyiapkan data pendaftaran valid dengan pilihan penggantian field per skenario.
     def registration_data(self, **overrides):
         data = {
             "mode": "register", "username": "anggota", "full_name": "Anggota Baru",
@@ -38,6 +40,7 @@ class AccountTests(TestCase):
         data.update(overrides)
         return data
 
+    # KUIS: Uji edit profil - menyiapkan perubahan nama, email, domisili, tanggal lahir, dan kontak sosial.
     def profile_data(self, **overrides):
         data = {
             "action": "profile", "full_name": "Noe Baru", "email": "baru@example.com",
@@ -46,18 +49,22 @@ class AccountTests(TestCase):
         data.update(overrides)
         return data
 
+    # KUIS: Uji login lama - mengirim username/password dasar dengan pilihan kredensial atau tujuan pengalihan lain.
     def login(self, **overrides):
         data = {"username": "noe", "password": self.password}
         data.update(overrides)
         return self.client.post(reverse("accounts:auth"), data)
 
+    # KUIS: Uji halaman masuk - mengarahkan tamu dari root ke halaman autentikasi saat mode Google-only dimatikan.
     def test_entry_redirects_guest_to_auth(self):
         self.assertRedirects(self.client.get("/"), reverse("accounts:auth"))
 
+    # KUIS: Uji halaman masuk - mengarahkan pengguna yang sudah login dari root ke landing pada mode autentikasi lama.
     def test_entry_redirects_member_to_landing(self):
         self.client.force_login(self.user)
         self.assertRedirects(self.client.get("/"), reverse("core:landing"))
 
+    # KUIS: Uji form autentikasi lama - memakai satu template dengan mode login atau register sesuai permintaan.
     def test_auth_has_login_and_register_on_one_screen(self):
         login_response = self.client.get(reverse("accounts:auth"))
         register_response = self.client.get(reverse("accounts:auth"), {"mode": "register"})
@@ -66,14 +73,17 @@ class AccountTests(TestCase):
         self.assertEqual(login_response.context["auth_mode"], "login")
         self.assertEqual(register_response.context["auth_mode"], "register")
 
+    # KUIS: Uji login lama - membentuk sesi autentikasi Django dan mengarahkan pengguna ke landing.
     def test_login_establishes_django_session_and_opens_landing(self):
         self.assertRedirects(self.login(), reverse("core:landing"))
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji login email lama - menerima email tanpa membedakan huruf besar/kecil dan memilih akun yang benar.
     def test_login_accepts_case_insensitive_email(self):
         self.assertRedirects(self.login(username="NOE@EXAMPLE.COM"), reverse("core:landing"))
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji login email lama - menolak email yang cocok dengan beberapa akun agar tidak memilih akun secara ambigu.
     def test_ambiguous_legacy_email_cannot_choose_an_account(self):
         User.objects.create_user(username="other", email="NOE@example.com", password=self.password)
         response = self.login(username="noe@example.com")
@@ -81,24 +91,28 @@ class AccountTests(TestCase):
         self.assertTrue(response.context["auth_form"].non_field_errors())
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji benturan identitas login - membuat akun yang usernamenya sama dengan email akun lain untuk pengujian.
     def create_identifier_collision(self):
         return User.objects.create_user(
             username="noe@example.com", email="username-owner@example.com",
             password=self.replacement_password,
         )
 
+    # KUIS: Uji benturan identitas login - mengautentikasi pemilik username ketika input juga menjadi email akun lain.
     def test_exact_username_authenticates_when_another_account_uses_it_as_email(self):
         username_owner = self.create_identifier_collision()
         response = self.login(username="noe@example.com", password=self.replacement_password)
         self.assertRedirects(response, reverse("core:landing"))
         self.assertEqual(self.client.session[SESSION_KEY], str(username_owner.pk))
 
+    # KUIS: Uji benturan identitas login - tetap mengizinkan pemilik email masuk dengan passwordnya sendiri.
     def test_email_owner_can_login_when_email_also_matches_another_username(self):
         self.create_identifier_collision()
         response = self.login(username="noe@example.com", password=self.password)
         self.assertRedirects(response, reverse("core:landing"))
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji benturan identitas login - memberi kesalahan umum dan tidak membuat sesi jika password tidak cocok.
     def test_identifier_collision_with_wrong_password_returns_generic_error(self):
         self.create_identifier_collision()
         response = self.login(username="noe@example.com", password="wrong")
@@ -106,6 +120,7 @@ class AccountTests(TestCase):
         self.assertEqual(errors[0].code, "invalid_login")
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji benturan identitas login - menolak pemilik username yang nonaktif meskipun passwordnya benar.
     def test_identifier_collision_does_not_allow_inactive_username_owner(self):
         username_owner = self.create_identifier_collision()
         username_owner.is_active = False
@@ -114,6 +129,7 @@ class AccountTests(TestCase):
         self.assertTrue(response.context["auth_form"].non_field_errors())
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji benturan identitas login - menolak pemilik email yang nonaktif meskipun passwordnya benar.
     def test_identifier_collision_does_not_allow_inactive_email_owner(self):
         self.create_identifier_collision()
         self.user.is_active = False
@@ -122,11 +138,13 @@ class AccountTests(TestCase):
         self.assertTrue(response.context["auth_form"].non_field_errors())
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji password login - menolak password salah tanpa membuat sesi autentikasi.
     def test_wrong_password_is_rejected(self):
         response = self.login(password="wrong")
         self.assertTrue(response.context["auth_form"].non_field_errors())
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji status akun - mencegah akun nonaktif masuk walaupun kredensialnya benar.
     def test_inactive_account_cannot_login(self):
         self.user.is_active = False
         self.user.save(update_fields=["is_active"])
@@ -134,11 +152,13 @@ class AccountTests(TestCase):
         self.assertTrue(response.context["auth_form"].non_field_errors())
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji validasi login - menampilkan kesalahan field wajib ketika username dan password tidak dikirim.
     def test_empty_login_returns_required_field_errors(self):
         response = self.client.post(reverse("accounts:auth"), {})
         self.assertIn("username", response.context["auth_form"].errors)
         self.assertIn("password", response.context["auth_form"].errors)
 
+    # KUIS: Uji registrasi lama - menyimpan akun/profil dengan hash password dan langsung membuka sesi login.
     def test_registration_saves_profile_and_logs_in(self):
         response = self.client.post(reverse("accounts:auth"), self.registration_data())
         self.assertRedirects(response, reverse("core:landing"))
@@ -150,6 +170,7 @@ class AccountTests(TestCase):
         self.assertNotEqual(user.password, self.password)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji email registrasi - menolak duplikat email tanpa membedakan huruf besar/kecil.
     def test_registration_rejects_duplicate_email_ignoring_case(self):
         response = self.client.post(
             reverse("accounts:auth"), self.registration_data(email="NOE@EXAMPLE.COM")
@@ -157,11 +178,13 @@ class AccountTests(TestCase):
         self.assertIn("email", response.context["auth_form"].errors)
         self.assertFalse(User.objects.filter(username="anggota").exists())
 
+    # KUIS: Uji username registrasi - menolak username yang sudah digunakan tanpa menambah akun.
     def test_registration_rejects_duplicate_username(self):
         response = self.client.post(reverse("accounts:auth"), self.registration_data(username="noe"))
         self.assertIn("username", response.context["auth_form"].errors)
         self.assertEqual(User.objects.count(), 1)
 
+    # KUIS: Uji tanggal lahir registrasi - menolak tanggal masa depan tanpa membuat akun baru.
     def test_registration_rejects_future_birth_date(self):
         tomorrow = timezone.localdate() + timedelta(days=1)
         response = self.client.post(
@@ -170,6 +193,7 @@ class AccountTests(TestCase):
         self.assertIn("birth_date", response.context["auth_form"].errors)
         self.assertFalse(User.objects.filter(username="anggota").exists())
 
+    # KUIS: Uji validasi registrasi - menolak email salah format dan konfirmasi password yang tidak cocok.
     def test_registration_rejects_invalid_email_and_mismatched_password(self):
         response = self.client.post(
             reverse("accounts:auth"), self.registration_data(email="invalid", password2="different")
@@ -179,6 +203,7 @@ class AccountTests(TestCase):
         self.assertIn("password2", errors)
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji password registrasi - memakai validator Django untuk menolak password lemah.
     def test_registration_uses_django_password_validation(self):
         response = self.client.post(
             reverse("accounts:auth"), self.registration_data(password1="123", password2="123")
@@ -186,15 +211,18 @@ class AccountTests(TestCase):
         self.assertIn("password2", response.context["auth_form"].errors)
         self.assertFalse(User.objects.filter(username="anggota").exists())
 
+    # KUIS: Uji form registrasi kosong - mempertahankan mode register dan menampilkan kesalahan field wajib.
     def test_empty_registration_preserves_errors_in_register_mode(self):
         response = self.client.post(reverse("accounts:auth"), {"mode": "register"})
         self.assertEqual(response.context["auth_mode"], "register")
         self.assertIn("full_name", response.context["auth_form"].errors)
         self.assertIn("username", response.context["auth_form"].errors)
 
+    # KUIS: Uji tujuan login - mengarahkan pengguna ke halaman internal yang diminta setelah login berhasil.
     def test_login_can_return_to_safe_local_page(self):
         self.assertRedirects(self.login(next=reverse("accounts:profile")), reverse("accounts:profile"))
 
+    # KUIS: Uji keamanan pengalihan login - menolak tujuan eksternal, skema berbahaya, dan URL yang membentuk loop autentikasi.
     def test_login_blocks_external_and_auth_loop_redirects(self):
         targets = [
             "https://malicious.example/", "//malicious.example/", "\\\\malicious.example/",
@@ -205,16 +233,19 @@ class AccountTests(TestCase):
                 self.client.logout()
                 self.assertRedirects(self.login(next=target), reverse("core:landing"))
 
+    # KUIS: Uji tujuan registrasi - membuka halaman internal yang aman setelah akun berhasil dibuat.
     def test_register_uses_safe_next(self):
         response = self.client.post(
             reverse("accounts:auth"), self.registration_data(next=reverse("accounts:profile"))
         )
         self.assertRedirects(response, reverse("accounts:profile"))
 
+    # KUIS: Uji sesi autentikasi - mengalihkan pengguna yang sudah login dari halaman auth ke landing.
     def test_authenticated_auth_visit_redirects_to_landing(self):
         self.client.force_login(self.user)
         self.assertRedirects(self.client.get(reverse("accounts:auth")), reverse("core:landing"))
 
+    # KUIS: Uji URL autentikasi lama - mengalihkan GET login/register ke layar utama dengan mode yang sesuai.
     def test_legacy_auth_urls_redirect_to_canonical_screen(self):
         for name in ("login", "register"):
             with self.subTest(name=name):
@@ -223,18 +254,21 @@ class AccountTests(TestCase):
                     f"{reverse('accounts:auth')}?mode={name}",
                 )
 
+    # KUIS: Uji kompatibilitas login - tetap menerima POST kredensial pada URL login lama.
     def test_legacy_login_post_still_authenticates(self):
         response = self.client.post(reverse("accounts:login"), {
             "username": "noe", "password": self.password,
         })
         self.assertRedirects(response, reverse("core:landing"))
 
+    # KUIS: Uji kompatibilitas registrasi - tetap membuat akun melalui POST pada URL register lama.
     def test_legacy_register_post_still_registers(self):
         self.assertRedirects(
             self.client.post(reverse("accounts:register"), self.registration_data()),
             reverse("core:landing"),
         )
 
+    # KUIS: Uji otorisasi profil - mewajibkan login untuk GET dan POST sambil menyimpan tujuan kembali.
     def test_profile_requires_authentication_for_get_and_post(self):
         target = reverse("accounts:profile")
         for method in ("get", "post"):
@@ -242,6 +276,7 @@ class AccountTests(TestCase):
                 response = getattr(self.client, method)(target)
                 self.assertRedirects(response, f"{reverse('accounts:auth')}?next={target}")
 
+    # KUIS: Uji halaman Settings - menggabungkan form profil, preferensi, password, dan hapus akun dalam satu layar.
     def test_profile_and_settings_share_one_screen(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse("accounts:profile"))
@@ -252,12 +287,14 @@ class AccountTests(TestCase):
             self.client.get(reverse("accounts:settings")), f"{reverse('accounts:profile')}#settings"
         )
 
+    # KUIS: Uji profil akun lama - membuat Profile ketika pengguna yang sudah ada belum mempunyai data profil.
     def test_preexisting_user_without_profile_gets_profile(self):
         self.profile.delete()
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(reverse("accounts:profile")).status_code, 200)
         self.assertTrue(Profile.objects.filter(user=self.user).exists())
 
+    # KUIS: Uji otorisasi edit profil - hanya memperbarui akun dalam sesi meskipun request mengirim ID pengguna lain.
     def test_profile_update_changes_only_logged_in_user(self):
         other = User.objects.create_user(username="other", email="other@example.com", password=self.password)
         other_profile = Profile.objects.create(user=other, domicile="Bogor")
@@ -276,6 +313,7 @@ class AccountTests(TestCase):
         self.assertEqual(other.email, "other@example.com")
         self.assertEqual(other_profile.domicile, "Bogor")
 
+    # KUIS: Uji username dan kategori Settings - hanya mengubah preferensi milik pengguna aktif tanpa menyentuh pengguna lain.
     def test_settings_profile_can_update_username_and_categories_only_for_current_user(self):
         other = User.objects.create_user(
             username="other", email="other@example.com", password=self.password,
@@ -299,6 +337,7 @@ class AccountTests(TestCase):
         self.assertEqual(other_profile.preferred_categories, ["perabot"])
         self.assertEqual(other_profile.domicile, "Bogor")
 
+    # KUIS: Uji kompatibilitas form profil - mempertahankan username/kategori lama ketika kedua field tidak dikirim.
     def test_legacy_profile_post_omitting_username_and_categories_preserves_them(self):
         self.profile.preferred_categories = ["buku", "hobi"]
         self.profile.save(update_fields=["preferred_categories"])
@@ -311,6 +350,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.profile.preferred_categories, ["buku", "hobi"])
         self.assertEqual(self.profile.domicile, "Bandung")
 
+    # KUIS: Uji kategori Settings - mengizinkan pengguna membatalkan seluruh pilihan kategori favorit.
     def test_settings_profile_allows_deselecting_all_categories(self):
         self.profile.preferred_categories = ["buku", "hobi"]
         self.profile.save(update_fields=["preferred_categories"])
@@ -322,6 +362,7 @@ class AccountTests(TestCase):
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.preferred_categories, [])
 
+    # KUIS: Uji username Settings - menolak duplikat tanpa menyimpan sebagian perubahan akun atau profil.
     def test_settings_profile_rejects_duplicate_username_without_partial_save(self):
         User.objects.create_user(username="other", password=self.password)
         self.profile.preferred_categories = ["hobi"]
@@ -340,6 +381,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.profile.domicile, "Depok")
         self.assertEqual(self.profile.preferred_categories, ["hobi"])
 
+    # KUIS: Uji username Settings - menolak input eksplisit kosong dan mempertahankan identitas lama.
     def test_settings_profile_explicit_empty_username_is_rejected(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), self.profile_data(username="  "))
@@ -349,6 +391,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.user.username, "noe")
         self.assertEqual(self.user.first_name, "Noe Andrew")
 
+    # KUIS: Uji format username Settings - menolak username dengan spasi tanpa mengubah username tersimpan.
     def test_settings_profile_rejects_invalid_username_format(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), self.profile_data(
@@ -359,6 +402,7 @@ class AccountTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.username, "noe")
 
+    # KUIS: Uji kategori Settings - membatalkan perubahan profil dan username jika kategori tidak dikenal.
     def test_settings_profile_rejects_unknown_category_without_partial_save(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), self.profile_data(
@@ -372,6 +416,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.user.username, "noe")
         self.assertEqual(self.profile.domicile, "Depok")
 
+    # KUIS: Uji ringkasan Settings - menampilkan inisial nama serta nilai statistik belum tersedia sebagai None.
     def test_settings_summary_uses_identity_initials_and_unknown_statistics(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse("accounts:profile"))
@@ -380,6 +425,7 @@ class AccountTests(TestCase):
             "items_exchanged": None, "reputation_percent": None,
         })
 
+    # KUIS: Uji email profil lama - menolak email milik pengguna lain meskipun kapitalisasinya berbeda.
     def test_profile_cannot_use_another_users_email(self):
         User.objects.create_user(username="other", email="other@example.com", password=self.password)
         self.client.force_login(self.user)
@@ -390,6 +436,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.user.email, "noe@example.com")
         self.assertEqual(self.profile.domicile, "Depok")
 
+    # KUIS: Uji email profil lama - menerima email milik sendiri dan menormalisasi hurufnya.
     def test_profile_can_keep_its_own_email(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), self.profile_data(email="NOE@example.com"))
@@ -397,6 +444,7 @@ class AccountTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, "noe@example.com")
 
+    # KUIS: Uji validasi profil - mempertahankan input form dan bagian aktif tanpa menyimpan data ketika tanggal tidak valid.
     def test_invalid_profile_retains_input_without_partial_save(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), self.profile_data(birth_date="bad-date"))
@@ -407,6 +455,7 @@ class AccountTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.first_name, "Noe Andrew")
 
+    # KUIS: Uji tanggal lahir profil - menolak tanggal masa depan pada penyimpanan Settings.
     def test_profile_rejects_future_birth_date(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), self.profile_data(
@@ -414,6 +463,7 @@ class AccountTests(TestCase):
         ))
         self.assertIn("birth_date", response.context["profile_form"].errors)
 
+    # KUIS: Uji preferensi akun - menyimpan bahasa, notifikasi, dan visibilitas tanpa mengubah domisili.
     def test_preferences_save_and_do_not_change_other_profile_fields(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), {
@@ -426,6 +476,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.profile.language, "en")
         self.assertEqual(self.profile.domicile, "Depok")
 
+    # KUIS: Uji bahasa aplikasi - menolak pilihan bahasa tidak dikenal tanpa menyimpan preferensi lain.
     def test_invalid_language_does_not_save_preferences(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), {"action": "preferences", "language": "xx"})
@@ -435,6 +486,7 @@ class AccountTests(TestCase):
         self.assertTrue(self.profile.email_notifications)
         self.assertEqual(self.profile.language, "id")
 
+    # KUIS: Uji ubah password - memverifikasi password lama, mempertahankan sesi saat ini, dan membatalkan sesi perangkat lain.
     def test_password_change_checks_old_password_and_preserves_current_session(self):
         self.client.force_login(self.user)
         other_session = Client()
@@ -451,6 +503,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
         self.assertEqual(other_session.get(reverse("accounts:profile")).status_code, 302)
 
+    # KUIS: Uji ubah password - menolak password lama yang salah dan mempertahankan hash password tersimpan.
     def test_wrong_old_password_does_not_change_password(self):
         self.client.force_login(self.user)
         response = self.client.post(reverse("accounts:profile"), {
@@ -462,6 +515,7 @@ class AccountTests(TestCase):
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(self.password))
 
+    # KUIS: Uji perubahan akun serentak - mencegah penyimpanan form password menghidupkan kembali akun yang sudah dihapus.
     def test_password_form_validated_before_account_deletion_cannot_recreate_user(self):
         from .deletion import permanently_delete_account
 
@@ -469,6 +523,7 @@ class AccountTests(TestCase):
         user_id = self.user.pk
         original_clean = PasswordChangeForm.clean
 
+        # KUIS: Uji perubahan akun serentak - mensimulasikan penghapusan akun tepat setelah validasi form password.
         def delete_after_validation(form):
             cleaned = original_clean(form)
             self.assertFalse(form.errors)
@@ -486,11 +541,13 @@ class AccountTests(TestCase):
         self.assertFalse(Profile.objects.filter(user_id=user_id).exists())
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji password serentak - memeriksa ulang password lama setelah perangkat lain mengubahnya seusai validasi form.
     def test_password_change_rechecks_old_password_changed_after_form_validation(self):
         self.client.force_login(self.user)
         original_clean = PasswordChangeForm.clean
         concurrent_password = "OtherDevice!572Kuning"
 
+        # KUIS: Uji password serentak - mensimulasikan perangkat lain menyimpan password berbeda setelah form tervalidasi.
         def change_after_validation(form):
             cleaned = original_clean(form)
             self.assertFalse(form.errors)
@@ -510,6 +567,7 @@ class AccountTests(TestCase):
         self.assertTrue(self.user.check_password(concurrent_password))
         self.assertFalse(self.user.check_password(self.replacement_password))
 
+    # KUIS: Uji alias deactivate - mewajibkan password benar dan konfirmasi sambil mempertahankan akun serta sesi bila gagal.
     def test_deactivate_requires_password_and_confirmation(self):
         self.client.force_login(self.user)
         for data, field in (
@@ -523,6 +581,7 @@ class AccountTests(TestCase):
                 self.assertTrue(self.user.is_active)
                 self.assertIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji hapus akun - mewajibkan password, konfirmasi, dan token CSRF sebelum menghapus data.
     def test_delete_requires_password_confirmation_and_csrf(self):
         self.client.force_login(self.user)
         for data, field in (
@@ -544,6 +603,7 @@ class AccountTests(TestCase):
         self.assertTrue(self.user.is_active)
         self.assertEqual(csrf_client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji alias deactivate - menghapus akun/profil secara permanen, mengakhiri sesi, dan menolak login kembali.
     def test_deactivate_alias_permanently_removes_account_data_and_blocks_login(self):
         self.client.force_login(self.user)
         user_id = self.user.pk
@@ -557,6 +617,7 @@ class AccountTests(TestCase):
         self.assertEqual(self.login().status_code, 200)
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji otorisasi hapus akun - menghapus barang dan semua sesi pemilik aktif, menjaga akun lain, serta menampilkan notifikasi.
     def test_delete_uses_current_user_preserves_other_account_and_clears_session(self):
         other = User.objects.create_user(username="other", email="other@example.com", password=self.password)
         other_profile = Profile.objects.create(user=other, domicile="Bogor")
@@ -615,6 +676,7 @@ class AccountTests(TestCase):
         self.assertNotContains(landing, 'class="brand-messages"')
         self.assertFalse(self.client.login(username=self.user.username, password=self.password))
 
+    # KUIS: Uji transaksi hapus akun - memulihkan akun, profil, dan sesi ketika penghapusan database gagal.
     def test_delete_failure_rolls_back_account_data_and_sessions(self):
         self.client.force_login(self.user)
         old_session_key = self.client.session.session_key
@@ -629,10 +691,12 @@ class AccountTests(TestCase):
         self.assertTrue(Session.objects.filter(session_key=old_session_key).exists())
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
+    # KUIS: Uji aksi Settings - menolak nama aksi yang tidak dikenal dengan HTTP 400.
     def test_unknown_settings_action_is_rejected(self):
         self.client.force_login(self.user)
         self.assertEqual(self.client.post(reverse("accounts:profile"), {"action": "admin"}).status_code, 400)
 
+    # KUIS: Uji logout - hanya menerima POST, mengakhiri sesi, dan mengarahkan pengguna ke halaman autentikasi.
     def test_logout_is_post_only(self):
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(reverse("accounts:logout")).status_code, 405)
@@ -640,6 +704,7 @@ class AccountTests(TestCase):
         self.assertRedirects(self.client.post(reverse("accounts:logout")), reverse("accounts:auth"))
         self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji CSRF akun - mewajibkan token untuk login, registrasi, edit profil, serta logout dan menerima token yang benar.
     def test_csrf_required_for_login_register_profile_and_logout(self):
         csrf_client = Client(enforce_csrf_checks=True)
         auth_url = reverse("accounts:auth")

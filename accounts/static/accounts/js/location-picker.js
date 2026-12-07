@@ -1,6 +1,8 @@
+// KUIS: API Wilayah - Menyiapkan dropdown lokasi pada halaman tanpa menambah variabel global.
 (() => {
     'use strict';
 
+    // KUIS: API Wilayah - Menghubungkan satu komponen lokasi dengan input, kode tersembunyi, popup, dan endpoint JSON.
     document.querySelectorAll('[data-location-picker]').forEach((picker) => {
         const input = picker.querySelector('.brand-location-control input');
         const codeInput = picker.querySelector('input[type="hidden"]');
@@ -30,6 +32,7 @@
         toggle.hidden = false;
         picker.classList.add('brand-location-picker--enhanced');
 
+        // KUIS: API Wilayah - Membatalkan timer dan request lama agar hasil pencarian usang tidak dipakai.
         function cancelSearch() {
             revision += 1;
             window.clearTimeout(timer);
@@ -38,8 +41,10 @@
             controller = null;
         }
 
+        // KUIS: API Wilayah - Mengatur opsi aktif beserta atribut aksesibilitas dan posisi gulirnya.
         function setActive(index, scrollIntoView = true) {
             activeIndex = index;
+            // KUIS: API Wilayah - Menandai hanya opsi pada indeks aktif sebagai terpilih untuk pembaca layar.
             Array.from(list.children).forEach((option, optionIndex) => {
                 option.setAttribute('aria-selected', String(optionIndex === index));
             });
@@ -52,6 +57,7 @@
             }
         }
 
+        // KUIS: API Wilayah - Menyesuaikan tinggi popup dengan ruang layar, termasuk ketika keyboard HP terbuka.
         function resizePopup() {
             if (!isOpen) return;
             const viewport = window.visualViewport;
@@ -61,6 +67,7 @@
             popup.style.maxHeight = `${Math.max(80, Math.min(260, viewportHeight * .4, availableHeight))}px`;
         }
 
+        // KUIS: API Wilayah - Membuka atau menutup dropdown dan membersihkan pencarian serta pilihan aktif saat ditutup.
         function setOpen(open) {
             isOpen = open;
             popup.hidden = !open;
@@ -77,6 +84,7 @@
             }
         }
 
+        // KUIS: API Wilayah - Mengosongkan hasil lama lalu menampilkan status pencarian atau pesan kesalahan.
         function clearOptions(message, busy = false) {
             results = [];
             list.replaceChildren();
@@ -86,6 +94,7 @@
             status.hidden = !message;
         }
 
+        // KUIS: API Wilayah - Mengisi label domisili dan kode wilayah dari opsi yang dipilih lalu menutup dropdown.
         function selectResult(index) {
             const result = results[index];
             if (!result) return;
@@ -97,14 +106,18 @@
             input.dispatchEvent(new Event('change', { bubbles: true }));
         }
 
+        // KUIS: API Wilayah - Memilih label yang sama persis dengan input atau hasil pertama sebagai pilihan Enter.
         function selectRecommendedResult() {
             const query = input.value.trim().toLowerCase();
+            // KUIS: API Wilayah - Mencari indeks label yang cocok dengan teks input tanpa membedakan kapital.
             const exactIndex = results.findIndex((result) => result.label.trim().toLowerCase() === query);
             selectResult(exactIndex >= 0 ? exactIndex : 0);
         }
 
+        // KUIS: API Wilayah - Mengubah hasil JSON menjadi daftar opsi kota yang dapat dipilih.
         function showResults(payload) {
             clearOptions('');
+            // KUIS: API Wilayah - Menerima hanya hasil yang memiliki kode dan label berupa string.
             results = payload.results.filter((result) => (
                 result && typeof result.code === 'string' && typeof result.label === 'string'
             ));
@@ -115,6 +128,7 @@
                 return;
             }
             const fragment = document.createDocumentFragment();
+            // KUIS: API Wilayah - Membuat elemen pilihan wilayah dan memasang interaksi pointer untuk setiap hasil.
             results.forEach((result, index) => {
                 const option = document.createElement('li');
                 option.id = `${list.id}-${index}`;
@@ -122,8 +136,11 @@
                 option.setAttribute('role', 'option');
                 option.setAttribute('aria-selected', 'false');
                 option.textContent = result.label;
+                // KUIS: API Wilayah - Menjaga fokus input agar pilihan dropdown tidak hilang sebelum klik diproses.
                 option.addEventListener('pointerdown', (event) => event.preventDefault());
+                // KUIS: API Wilayah - Menyimpan wilayah ketika pengguna mengeklik salah satu hasil.
                 option.addEventListener('click', () => selectResult(index));
+                // KUIS: API Wilayah - Menyorot hasil yang sedang ditunjuk pointer tanpa memaksa gulir.
                 option.addEventListener('pointermove', () => setActive(index, false));
                 fragment.appendChild(option);
             });
@@ -138,6 +155,7 @@
             }
         }
 
+        // KUIS: API Wilayah - Mengambil hasil dari cache browser atau endpoint Django dengan pembatalan request dan penanganan error.
         async function search(query) {
             cancelSearch();
             const requestRevision = revision;
@@ -177,16 +195,20 @@
             }
         }
 
+        // KUIS: API Wilayah - Membuka daftar dan mencari hasil awal hanya ketika input dapat diedit.
         function openWithResults() {
             if (input.readOnly || input.disabled) return;
             setOpen(true);
             search(codeInput.value ? '' : input.value.trim());
         }
 
+        // KUIS: API Wilayah - Membuka hasil lokasi ketika input memperoleh fokus.
         input.addEventListener('focus', () => {
             if (!isOpen) openWithResults();
         });
+        // KUIS: API Wilayah - Mencegah perpindahan fokus bawaan saat tombol dropdown ditekan.
         toggle.addEventListener('pointerdown', (event) => event.preventDefault());
+        // KUIS: API Wilayah - Mengganti keadaan buka atau tutup dropdown melalui tombol panah.
         toggle.addEventListener('click', () => {
             if (isOpen) {
                 setOpen(false);
@@ -196,9 +218,11 @@
                 input.focus();
             }
         });
+        // KUIS: API Wilayah - Membuka ulang daftar lokasi saat input yang masih tertutup diklik.
         input.addEventListener('click', () => {
             if (!isOpen) openWithResults();
         });
+        // KUIS: API Wilayah - Menghapus kode pilihan lama ketika pengguna mengetik lokasi manual dan menjadwalkan pencarian baru.
         input.addEventListener('input', () => {
             if (input.readOnly || input.disabled) return;
             pendingEnter = false;
@@ -207,8 +231,10 @@
             setOpen(true);
             clearOptions('Mencari kota…', true);
             const query = input.value.trim();
+            // KUIS: API Wilayah - Menunda pencarian 300 milidetik supaya tidak mengirim request pada setiap ketukan tombol.
             timer = window.setTimeout(() => search(query), 300);
         });
+        // KUIS: API Wilayah - Menangani Enter, panah, Escape, dan Tab untuk navigasi dropdown dengan keyboard.
         input.addEventListener('keydown', (event) => {
             if ((input.readOnly || input.disabled) && event.key !== 'Escape') return;
             if (event.key === 'Enter') {
@@ -244,12 +270,15 @@
                 setOpen(false);
             }
         });
+        // KUIS: API Wilayah - Menutup dropdown ketika pengguna menekan area di luar komponen lokasi.
         document.addEventListener('pointerdown', (event) => {
             if (!picker.contains(event.target)) setOpen(false);
         });
+        // KUIS: API Wilayah - Menutup dropdown ketika fokus berpindah ke luar komponen lokasi.
         picker.addEventListener('focusout', (event) => {
             if (!picker.contains(event.relatedTarget)) setOpen(false);
         });
+        // KUIS: API Wilayah - Menutup dropdown ketika form profil dikirim.
         input.form?.addEventListener('submit', () => setOpen(false));
         window.addEventListener('resize', resizePopup, { passive: true });
         window.addEventListener('scroll', resizePopup, { passive: true });

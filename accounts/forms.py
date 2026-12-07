@@ -13,12 +13,14 @@ username_model_field = User._meta.get_field(User.USERNAME_FIELD)
 
 
 class ProfileFieldsMixin:
+    # KUIS: Profil - Verifikasi tanggal lahir: menolak tanggal di masa depan; tidak menetapkan batas umur minimum.
     def clean_birth_date(self):
         birth_date = self.cleaned_data.get("birth_date")
         if birth_date and birth_date > timezone.localdate():
             raise forms.ValidationError("Tanggal lahir tidak boleh di masa depan.")
         return birth_date
 
+    # KUIS: Profil - Menormalkan email dan menolak email yang sudah dipakai akun lain.
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
         users = User.objects.filter(email__iexact=email)
@@ -49,6 +51,7 @@ class RegistrationForm(ProfileFieldsMixin, UserCreationForm):
             "social_contact", "password1", "password2",
         )
 
+    # KUIS: Register Lama - Menyiapkan label dan autocomplete input pendaftaran username, nama, email, dan password.
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].label = "Username"
@@ -60,11 +63,13 @@ class RegistrationForm(ProfileFieldsMixin, UserCreationForm):
         self.fields["password1"].widget.attrs["autocomplete"] = "new-password"
         self.fields["password2"].widget.attrs["autocomplete"] = "new-password"
 
+    # KUIS: Register Lama - Menyertakan nama lengkap saat Django memvalidasi kemiripan password dengan data pengguna.
     def _post_clean(self):
         # Validasi kemiripan password juga memakai nama profil.
         self.instance.first_name = self.cleaned_data.get("full_name", "")
         super()._post_clean()
 
+    # KUIS: Register Lama - Menyimpan user dan profil dalam satu transaksi ketika commit diaktifkan.
     @transaction.atomic
     def save(self, commit=True):
         user = super().save(commit=False)
@@ -92,11 +97,13 @@ class LoginForm(AuthenticationForm):
         widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}),
     )
 
+    # KUIS: Login Lama - Menyiapkan panjang input agar kolom login dapat menerima username atau email.
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].max_length = 254
         self.fields["username"].widget.attrs["maxlength"] = 254
 
+    # KUIS: Login Lama - Memeriksa username dan password, lalu mencoba email yang cocok dengan tepat satu akun.
     def clean(self):
         identifier = self.cleaned_data.get("username")
         password = self.cleaned_data.get("password")
@@ -116,6 +123,7 @@ class LoginForm(AuthenticationForm):
 
 
 class RegionSelectionMixin:
+    # KUIS: API Wilayah - Memverifikasi kode pilihan BogorTech dan memakai label wilayah resmi sebelum form disimpan.
     def clean(self):
         cleaned_data = super().clean()
         code = cleaned_data.get("domicile_code", "")
@@ -170,6 +178,7 @@ class ProfileForm(ProfileFieldsMixin, RegionSelectionMixin, forms.ModelForm):
         }
         widgets = {"birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})}
 
+    # KUIS: Profil - Mengisi nilai awal form, mengunci email Google, dan mewajibkan domisili serta tanggal lahir.
     def __init__(self, *args, user, **kwargs):
         self.current_user = user
         self.is_google_account = hasattr(user, "google_identity")
@@ -189,12 +198,14 @@ class ProfileForm(ProfileFieldsMixin, RegionSelectionMixin, forms.ModelForm):
         for field in ("domicile", "birth_date"):
             self.fields[field].required = True
 
+    # KUIS: Profil - Mempertahankan email Google meskipun request mencoba mengubahnya; email akun lama tetap divalidasi.
     def clean_email(self):
         if self.is_google_account:
             # Email Google tidak boleh diganti lewat POST.
             return self.current_user.email
         return super().clean_email()
 
+    # KUIS: Profil - Menormalkan username, mempertahankan nilai yang tidak dikirim, dan menolak duplikasi akun lain.
     def clean_username(self):
         if self.is_bound and "username" not in self.data:
             return self.current_user.get_username()
@@ -203,16 +214,19 @@ class ProfileForm(ProfileFieldsMixin, RegionSelectionMixin, forms.ModelForm):
             raise forms.ValidationError("Username ini sudah digunakan oleh akun lain.")
         return username
 
+    # KUIS: Profil - Mempertahankan kategori lama jika field tidak dikirim, atau menerima pilihan kategori yang telah divalidasi.
     def clean_preferred_categories(self):
         if self.is_bound and not self.data.get("preferred_categories_present") and "preferred_categories" not in self.data:
             return self.instance.preferred_categories
         return self.cleaned_data["preferred_categories"]
 
+    # KUIS: API Wilayah - Mempertahankan kode wilayah lama ketika teks domisili tidak berubah dan field kode tidak dikirim.
     def clean_domicile_code(self):
         if self.is_bound and "domicile_code" not in self.data and self.cleaned_data.get("domicile") == self._original_domicile:
             return self.instance.domicile_code
         return self.cleaned_data.get("domicile_code", "")
 
+    # KUIS: Profil - Menyimpan User dan Profile secara atomik serta menghapus kode wilayah lama untuk lokasi manual yang berubah.
     @transaction.atomic
     def save(self, commit=True):
         profile = super().save(commit=False)
@@ -229,6 +243,18 @@ class ProfileForm(ProfileFieldsMixin, RegionSelectionMixin, forms.ModelForm):
         return profile
 
 
+#         cleaned_data = super().clean()
+#         # " ".join(teks.split()) = buang spasi di pinggir sekaligus spasi ganda di tengah
+#         nama = " ".join(cleaned_data.get("full_name", "").split())
+#         if nama:
+#             if any(ch.isalpha() for ch in nama):
+#                 cleaned_data["full_name"] = nama.title()
+#             else:
+#                 self.add_error("full_name", "Nama lengkap harus mengandung huruf.")
+#         for field in ("domicile", "social_contact"):
+#             if cleaned_data.get(field):
+#                 cleaned_data[field] = " ".join(cleaned_data[field].split())
+#         return cleaned_data
 class GoogleProfileCompletionForm(RegionSelectionMixin, forms.ModelForm):
     username = UsernameField(
         label="Username", max_length=username_model_field.max_length,
@@ -249,18 +275,21 @@ class GoogleProfileCompletionForm(RegionSelectionMixin, forms.ModelForm):
         labels = {"domicile": "Location"}
         widgets = {"domicile": forms.TextInput(attrs={"autocomplete": "address-level2"})}
 
+    # KUIS: Lengkapi Profil - Mengisi username awal pengguna dan mewajibkan domisili pada form onboarding.
     def __init__(self, *args, user, **kwargs):
         self.current_user = user
         super().__init__(*args, **kwargs)
         self.fields["username"].initial = user.get_username()
         self.fields["domicile"].required = True
 
+    # KUIS: Lengkapi Profil - Menormalkan username dan memastikan username tidak dimiliki pengguna lain.
     def clean_username(self):
         username = User.normalize_username(self.cleaned_data["username"])
         if User.objects.filter(**{User.USERNAME_FIELD: username}).exclude(pk=self.current_user.pk).exists():
             raise forms.ValidationError("Username ini sudah digunakan oleh akun lain.")
         return username
 
+    # KUIS: Lengkapi Profil - Menyimpan username dan profil serta menandai onboarding selesai dalam satu transaksi.
     @transaction.atomic
     def save(self, commit=True):
         profile = super().save(commit=False)
@@ -270,6 +299,8 @@ class GoogleProfileCompletionForm(RegionSelectionMixin, forms.ModelForm):
             self.current_user.save(update_fields=["username"])
             profile.save()
         return profile
+
+    
 
 
 class GoogleCredentialsForm(forms.Form):
@@ -285,6 +316,7 @@ class GoogleCredentialsForm(forms.Form):
         widget=forms.PasswordInput(attrs={"placeholder": "Type Your Password Here"}),
     )
 
+    # KUIS: Kredensial RePair - Menentukan mode pembuatan atau verifikasi password setelah identitas Google diperiksa.
     def __init__(self, *args, user, setup, **kwargs):
         self.user = user
         self.setup = setup
@@ -293,6 +325,7 @@ class GoogleCredentialsForm(forms.Form):
             "new-password" if setup else "current-password"
         )
 
+    # KUIS: Kredensial RePair - Menormalkan username dan memeriksa keunikannya pada pembuatan kredensial baru.
     def clean_username(self):
         username = User.normalize_username(self.cleaned_data["username"])
         if self.setup:
@@ -303,6 +336,7 @@ class GoogleCredentialsForm(forms.Form):
                 raise forms.ValidationError("Username ini sudah digunakan oleh akun lain.")
         return username
 
+    # KUIS: Kredensial RePair - Memvalidasi kekuatan password baru terhadap username dan data pengguna pada mode setup.
     def clean(self):
         cleaned_data = super().clean()
         if self.setup and "username" in cleaned_data and "password" in cleaned_data:
@@ -340,6 +374,7 @@ class DeactivateAccountForm(forms.Form):
         required=True,
     )
 
+    # KUIS: Hapus Akun - Menentukan apakah form meminta password RePair atau bukti verifikasi ulang Google.
     def __init__(self, *args, user, google_authenticated=False, **kwargs):
         self.user = user
         self.is_google_account = hasattr(user, "google_identity")
@@ -349,12 +384,14 @@ class DeactivateAccountForm(forms.Form):
         if self.requires_google_reauth:
             self.fields.pop("password")
 
+    # KUIS: Hapus Akun - Memeriksa kecocokan password yang dimasukkan dengan password pengguna saat ini.
     def clean_password(self):
         password = self.cleaned_data["password"]
         if not self.user.check_password(password):
             raise forms.ValidationError("Password tidak benar.")
         return password
 
+    # KUIS: Hapus Akun - Menolak akun Google tanpa password apabila verifikasi ulang Google belum tersedia.
     def clean(self):
         cleaned_data = super().clean()
         if self.requires_google_reauth and not self.google_authenticated:
@@ -382,5 +419,105 @@ class GoogleAccountLinkForm(forms.Form):
         required=True,
     )
 
+    # KUIS: Tautkan Google - Menormalkan username akun RePair lama sebelum proses penautan.
     def clean_username(self):
         return User.normalize_username(self.cleaned_data["username"])
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# def validasi_username_maks_30(username):
+#     if len(username) > 30:
+#         raise forms.ValidationError("Username maksimal 30 karakter.")
+#
+
+# def validasi_username_uppercase(username):
+#     # "BUDI_01" sama dengan versi upper()-nya -> lolos; "Budi" beda -> ditolak.
+#     if username != username.upper():
+#         raise forms.ValidationError("Username hanya boleh huruf kapital (tanpa huruf kecil).")
+
+#     def clean_username(self):
+#         username = self.cleaned_data["username"]
+#         validasi_username_maks_30(username)
+#         validasi_username_uppercase(username)
+#         # Bawaan UserCreationForm (Django 4.2+): tolak username kembar, besar-kecil dianggap sama.
+#         return super().clean_username()
+
+# KUIS: Register Lama - Merapikan isian sebelum save(): nama lengkap (tanpa spasi ganda, awal kata kapital), domisili, dan kontak.
+#     def clean(self):
+#         cleaned_data = super().clean()
+#         # " ".join(teks.split()) = buang spasi di pinggir sekaligus spasi ganda di tengah
+#         nama = " ".join(cleaned_data.get("full_name", "").split())
+#         if nama:
+#             if any(ch.isalpha() for ch in nama):
+#                 cleaned_data["full_name"] = nama.title()
+#             else:
+#                 self.add_error("full_name", "Nama lengkap harus mengandung huruf.")
+#         for field in ("domicile", "social_contact"):
+#             if cleaned_data.get(field):
+#                 cleaned_data[field] = " ".join(cleaned_data[field].split())
+#         return cleaned_data
+
+
+# def buat_username_unik(nama_lengkap, maks=30):
+#     # "Budi   Santoso!" -> ["Budi", "Santoso"] -> "BUDI_SANTOSO"
+#     kata = ["".join(ch for ch in k if ch.isalnum()) for k in nama_lengkap.split()]
+#     dasar = "_".join(k for k in kata if k).upper()[:maks].rstrip("_") or "USER"
+#     kandidat, nomor = dasar, 1
+#     # cek ke database; selama masih ada yang pakai, coba nomor berikutnya
+#     while User.objects.filter(**{f"{User.USERNAME_FIELD}__iexact": kandidat}).exists():
+#         nomor += 1
+#         suffix = f"_{nomor}"
+#         # potong dasar supaya panjang total (dasar + suffix) tetap <= maks
+#         kandidat = dasar[: maks - len(suffix)].rstrip("_") + suffix
+#     return kandidat
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+        
+        
+

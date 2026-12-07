@@ -15,8 +15,10 @@ class GoogleIdentityAdmin(admin.ModelAdmin):
     search_fields = ('user__username', 'email')
     readonly_fields = ('user', 'subject', 'email', 'created_at')
 
+    # KUIS: Admin Google - Melarang penambahan identitas Google secara manual melalui Django Admin.
     def has_add_permission(self, request):
         return False
 
+    # KUIS: Admin Google - Melarang penghapusan identitas Google melalui Django Admin.
     def has_delete_permission(self, request, obj=None):
         return False

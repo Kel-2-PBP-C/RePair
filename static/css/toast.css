@@ -1,3 +1,4 @@
+/* KUIS: Toast - Mengatur warna status, tumpukan pesan, animasi tampil/hilang, tombol tutup, dan indikator durasi. */
 :root {
     --toast-success: #238b45;
     --toast-success-soft: #e8f4eb;
