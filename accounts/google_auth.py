@@ -7,13 +7,18 @@ from datetime import timedelta
 from functools import lru_cache
 from urllib.parse import urlsplit
 
+import requests
 from authlib.integrations.django_client import OAuth
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from joserfc import jwt
+from joserfc.errors import JoseError
+from joserfc.jwk import KeySet
 
 from .models import GoogleAccountLinkChallenge, GoogleIdentity, GoogleLoginAttempt, Profile
 
@@ -22,6 +27,9 @@ REAUTH_KEY = 'google_recent_auth'
 LINK_SESSION_KEY = 'google_account_link'
 CREDENTIALS_KEY = 'google_credentials_complete'
 PROFILE_REVIEW_KEY = 'google_profile_review_pending'
+GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com']
+GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
+GOOGLE_JWKS_CACHE_KEY = 'accounts:google_jwks'
 
 
 class GoogleLoginError(Exception):
@@ -148,7 +156,7 @@ def verified_claims(request, context):
     token = get_google_client().authorize_access_token(
         request, leeway=60,
         claims_options={
-            'iss': {'essential': True, 'values': ['https://accounts.google.com', 'accounts.google.com']},
+            'iss': {'essential': True, 'values': GOOGLE_ISSUERS},
             'aud': {'essential': True, 'values': [settings.GOOGLE_CLIENT_ID]},
         },
     )
@@ -158,6 +166,11 @@ def verified_claims(request, context):
     nonce = claims.get('nonce')
     if not isinstance(nonce, str) or not nonce.isascii() or not secrets.compare_digest(nonce, context['nonce']):
         raise GoogleLoginError('Identitas Google tidak dapat diverifikasi. Silakan coba lagi.')
+    return _google_identity(claims)
+
+
+def _google_identity(claims):
+    # Klaim yang sama dipakai login web (Authlib) dan ID token dari aplikasi mobile.
     subject, email = claims.get('sub'), claims.get('email')
     if not isinstance(subject, str) or not subject or len(subject) > 255 or not subject.isascii():
         raise GoogleLoginError('Identitas Google tidak lengkap. Silakan gunakan akun lain.')
@@ -173,6 +186,33 @@ def verified_claims(request, context):
     return {'subject': subject, 'email': email, 'name': claims.get('name') or ''}
 
 
+def fetch_google_jwks():
+    # Kunci publik Google jarang berganti; simpan sebentar agar setiap login tidak mengunduh ulang.
+    jwks = cache.get(GOOGLE_JWKS_CACHE_KEY)
+    if jwks is None:
+        response = requests.get(GOOGLE_JWKS_URL, timeout=5)
+        response.raise_for_status()
+        jwks = response.json()
+        cache.set(GOOGLE_JWKS_CACHE_KEY, jwks, 60 * 60)
+    return jwks
+
+
+def verify_id_token(token):
+    """Memverifikasi ID token dari Google Sign-In di aplikasi mobile."""
+    try:
+        claims = jwt.decode(token, KeySet.import_key_set(fetch_google_jwks()), algorithms=['RS256']).claims
+        jwt.JWTClaimsRegistry(
+            leeway=60,
+            iss={'essential': True, 'values': GOOGLE_ISSUERS},
+            aud={'essential': True, 'value': settings.GOOGLE_CLIENT_ID},
+            exp={'essential': True},
+            sub={'essential': True},
+        ).validate(claims)
+    except (JoseError, ValueError, TypeError, KeyError, requests.RequestException):
+        raise GoogleLoginError('Identitas Google tidak dapat diverifikasi. Silakan coba lagi.') from None
+    return _google_identity(claims)
+
+
 # KUIS: Login Google - Menolak akun nonaktif sebelum pengguna diizinkan masuk.
 def _active(user):
     if not user.is_active:
@@ -181,7 +221,7 @@ def _active(user):
 
 
 # KUIS: Login Google - Mencari akun melalui subject Google, meminta penautan akun lama, atau membuat user dan profil baru.
-def account_for_claims(claims):
+def account_for_claims(claims, username=None):
     User = get_user_model()
     try:
         with transaction.atomic():
@@ -198,7 +238,7 @@ def account_for_claims(claims):
                 raise GoogleLoginError('Pendaftaran akun baru belum dibuka. Hubungi pengelola aplikasi.')
             name = claims['name'] if isinstance(claims['name'], str) else ''
             user = User.objects.create_user(
-                username=f'google_{uuid.uuid4().hex}', email=claims['email'],
+                username=username or f'google_{uuid.uuid4().hex}', email=claims['email'],
                 first_name=name.strip()[:150], password=None,
             )
             Profile.objects.create(user=user)

@@ -8,6 +8,7 @@ urlpatterns = [
     path("csrf/", api_views.CsrfTokenView.as_view(), name="csrf"),
     path("register/", api_views.RegisterView.as_view(), name="register"),
     path("login/", api_views.LoginView.as_view(), name="login"),
+    path("google/", api_views.GoogleLoginView.as_view(), name="google"),
     path("logout/", api_views.LogoutView.as_view(), name="logout"),
     path("profile/", api_views.ProfileView.as_view(), name="profile"),
 ]
