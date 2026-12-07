@@ -1,3 +1,4 @@
+// KUIS: Notifikasi Toast - Menginisialisasi notifikasi bersama dalam lingkup terisolasi saat kontainer tersedia.
 (() => {
     'use strict';
 
@@ -11,14 +12,18 @@
         error: { title: 'Terjadi kesalahan', icon: 'M18 6 6 18M6 6l12 12' },
     };
 
+    // KUIS: Jenis Toast - Memetakan tag pesan Django atau modul lain menjadi info, sukses, peringatan, atau error.
     function normalizeType(type) {
         const value = String(type || 'info').toLowerCase().split(/\s+/);
+        // KUIS: Jenis Toast - Memeriksa apakah salah satu tag menyatakan error atau danger.
         if (value.some((tag) => ['error', 'danger'].includes(tag))) return 'error';
         if (value.includes('warning')) return 'warning';
+        // KUIS: Jenis Toast - Memeriksa tag keberhasilan atau perubahan data untuk memilih tampilan sukses.
         if (value.some((tag) => ['success', 'add', 'delete', 'created', 'updated'].includes(tag))) return 'success';
         return 'info';
     }
 
+    // KUIS: Ikon Toast - Membuat elemen SVG dari path ikon dengan atribut presentasi yang seragam.
     function createIcon(pathData) {
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 24 24');
@@ -34,6 +39,7 @@
         return svg;
     }
 
+    // KUIS: Menampilkan Toast - Membentuk notifikasi aman sebagai elemen DOM dengan judul, pesan, tombol tutup, dan durasi.
     function showToast(messageOrOptions, type = 'info', duration = 3600) {
         const options = typeof messageOrOptions === 'object' && messageOrOptions !== null
             ? messageOrOptions
@@ -86,12 +92,14 @@
         let isHovered = false;
         let hasFocus = false;
 
+        // KUIS: Menutup Toast - Menghentikan timer dan memulai animasi keluar sekali sebelum menghapus notifikasi.
         function dismiss() {
             if (removed) return;
             removed = true;
             window.clearTimeout(timer);
             toast.classList.remove('is-visible');
             toast.classList.add('is-leaving');
+            // KUIS: Menghapus Toast - Menghapus elemen setelah animasi keluar dan menutup popover ketika sudah kosong.
             window.setTimeout(() => {
                 toast.remove();
                 if (!container.childElementCount && container.matches(':popover-open')) {
@@ -100,6 +108,7 @@
             }, 200);
         }
 
+        // KUIS: Timer Toast - Menghitung waktu tersisa sampai ditutup jika notifikasi tidak sedang disentuh atau fokus.
         function startTimer() {
             if (removed || isHovered || hasFocus) return;
             if (remaining <= 0) {
@@ -110,6 +119,7 @@
             timer = window.setTimeout(dismiss, remaining);
         }
 
+        // KUIS: Timer Toast - Menjeda penghitungan dan menyimpan durasi yang tersisa saat pengguna berinteraksi.
         function pauseTimer() {
             toast.classList.add('is-paused');
             if (timer === null || removed) return;
@@ -118,24 +128,29 @@
             remaining = Math.max(0, remaining - (performance.now() - startedAt));
         }
 
+        // KUIS: Timer Toast - Melanjutkan penghitungan setelah hover dan fokus berakhir.
         function resumeTimer() {
             if (isHovered || hasFocus || !toast.classList.contains('is-paused') || removed) return;
             toast.classList.remove('is-paused');
             startTimer();
         }
 
+        // KUIS: Interaksi Toast - Menandai pointer masuk dan menjeda penutupan otomatis.
         toast.addEventListener('pointerenter', () => {
             isHovered = true;
             pauseTimer();
         });
+        // KUIS: Interaksi Toast - Menghapus status hover dan mencoba melanjutkan timer.
         toast.addEventListener('pointerleave', () => {
             isHovered = false;
             resumeTimer();
         });
+        // KUIS: Aksesibilitas Toast - Menjeda timer selama fokus keyboard berada dalam notifikasi.
         toast.addEventListener('focusin', () => {
             hasFocus = true;
             pauseTimer();
         });
+        // KUIS: Aksesibilitas Toast - Melanjutkan timer ketika fokus benar-benar keluar dari notifikasi.
         toast.addEventListener('focusout', (event) => {
             if (!toast.contains(event.relatedTarget)) {
                 hasFocus = false;
@@ -148,6 +163,7 @@
         if (typeof container.showPopover === 'function' && !container.matches(':popover-open')) {
             container.showPopover();
         }
+        // KUIS: Animasi Toast - Menampilkan notifikasi pada frame berikutnya lalu memulai durasi penutupan.
         window.requestAnimationFrame(() => {
             if (removed) return;
             toast.classList.add('is-visible');
@@ -158,7 +174,9 @@
 
     window.showToast = showToast;
 
+    // KUIS: Pesan Django - Membaca antrean pesan server pada HTML dan menampilkannya sebagai toast.
     function showQueuedMessages() {
+        // KUIS: Antrean Toast - Menampilkan setiap pesan dan membersihkan fragmen status penghapusan akun bila diperlukan.
         document.querySelectorAll('[data-toast-message]').forEach((message) => {
             if (message.dataset.accountDeleted && window.location.hash === '#account-status') {
                 window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);

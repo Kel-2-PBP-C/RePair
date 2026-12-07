@@ -12,10 +12,12 @@ from django.test import SimpleTestCase
 
 
 class ConfigurationTests(SimpleTestCase):
+    # KUIS: Test Konfigurasi - Memuat settings dengan environment terisolasi tanpa membaca rahasia .env lokal.
     def load_settings(self, **environment):
         with patch.dict(os.environ, environment, clear=True), patch("dotenv.load_dotenv"):
             return runpy.run_path(str(Path(__file__).with_name("settings.py")))
 
+    # KUIS: Test Konfigurasi - Memastikan default lokal memakai SQLite, debug, dan cookie yang dapat berjalan melalui HTTP.
     def test_local_defaults_use_sqlite_and_insecure_local_cookies(self):
         config = self.load_settings()
         self.assertFalse(config["PRODUCTION"])
@@ -26,10 +28,12 @@ class ConfigurationTests(SimpleTestCase):
         self.assertFalse(config["CSRF_COOKIE_SECURE"])
         self.assertNotIn("SECURE_PROXY_SSL_HEADER", config)
 
+    # KUIS: Test Deployment - Memastikan hosting menolak konfigurasi tanpa DJANGO_SECRET_KEY.
     def test_production_requires_explicit_secret_key(self):
         with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_SECRET_KEY"):
             self.load_settings(PRODUCTION="True")
 
+    # KUIS: Test Deployment - Memastikan environment produksi mengatur PostgreSQL dan cookie khusus HTTPS.
     def test_production_loads_database_and_enables_secure_cookies(self):
         config = self.load_settings(
             PRODUCTION="TRUE", DJANGO_SECRET_KEY="test-deployment-secret",
@@ -47,11 +51,13 @@ class ConfigurationTests(SimpleTestCase):
         self.assertTrue(config["SESSION_COOKIE_SECURE"])
         self.assertTrue(config["CSRF_COOKIE_SECURE"])
 
+    # KUIS: Test Deployment - Memastikan header HTTPS dari proxy dipakai setelah opsi kepercayaan diaktifkan.
     def test_proxy_header_requires_explicit_opt_in(self):
         config = self.load_settings(DJANGO_TRUST_PROXY_HTTPS="True", DEBUG="False")
         self.assertFalse(config["DEBUG"])
         self.assertEqual(config["SECURE_PROXY_SSL_HEADER"], ("HTTP_X_FORWARDED_PROTO", "https"))
 
+    # KUIS: Test API - Memastikan spasi konfigurasi Google dan BogorTech dibuang serta opsi autentikasi dibaca.
     def test_oauth_and_region_environment_values_are_trimmed(self):
         config = self.load_settings(
             GOOGLE_CLIENT_ID=" test-client ", GOOGLE_CLIENT_SECRET=" test-secret ",
@@ -67,6 +73,7 @@ class ConfigurationTests(SimpleTestCase):
         self.assertFalse(config["GOOGLE_ONLY_AUTH"])
         self.assertFalse(config["GOOGLE_ALLOW_REGISTRATION"])
 
+    # KUIS: Test Deployment - Memastikan entrypoint WSGI dan ASGI menghasilkan handler Django.
     def test_wsgi_and_asgi_entrypoints_initialize_handlers(self):
         from RePair.asgi import application as asgi_application
         from RePair.wsgi import application as wsgi_application

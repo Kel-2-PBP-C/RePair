@@ -26,6 +26,7 @@ class Profile(models.Model):
     preferred_categories = models.JSONField("Kategori barang pilihan", default=list, blank=True)
     onboarding_completed = models.BooleanField("Pengisian profil awal selesai", default=False)
 
+    # KUIS: Model Profil - Memberikan label profil berdasarkan username untuk representasi objek, termasuk Django Admin.
     def __str__(self):
         return f"Profil {self.user.username}"
 
@@ -38,6 +39,7 @@ class GoogleIdentity(models.Model):
     email = models.EmailField(max_length=254, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # KUIS: Model Google - Memberikan label identitas Google berdasarkan username pengguna yang tertaut.
     def __str__(self):
         return f"Google: {self.user.get_username()}"
 

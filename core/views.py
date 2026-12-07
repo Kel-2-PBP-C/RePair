@@ -6,6 +6,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_safe
 
 
+# KUIS: Landing - Menampilkan beranda atau meminta login ketika konfigurasi mewajibkan autentikasi.
 @require_GET
 def landing(request):
     if getattr(settings, "REQUIRE_LOGIN_FOR_LANDING", False):
@@ -14,6 +15,7 @@ def landing(request):
     return render(request, "core/landing.html")
 
 
+# KUIS: Syarat dan Privasi - Memilih dokumen publik serta memvalidasi tujuan tombol tutup agar tetap di aplikasi.
 @require_safe
 def policies(request):
     close_url = request.GET.get('next', '')

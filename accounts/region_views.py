@@ -6,6 +6,7 @@ from django.views.decorators.http import require_GET
 from . import regions
 
 
+# KUIS: API Wilayah - Melayani pencarian GET bagi pengguna login dan mengembalikan hasil JSON atau error input/layanan.
 @login_required
 @require_GET
 @never_cache
