@@ -9,6 +9,7 @@ urlpatterns = [
     path('add_items/', include('add_items.urls')),
     path('accounts/', include('accounts.urls')),
     path('api/accounts/', include('accounts.api_urls')),
+    path('api/legal/', include('core.api_urls')),
     path(
         'api/profile-post/',
         include(('profile_post.api_urls', 'profile_post_api'), namespace='profile_post_api'),

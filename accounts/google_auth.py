@@ -30,6 +30,7 @@ PROFILE_REVIEW_KEY = 'google_profile_review_pending'
 GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com']
 GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
 GOOGLE_JWKS_CACHE_KEY = 'accounts:google_jwks'
+GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 
 
 class GoogleLoginError(Exception):
@@ -195,6 +196,28 @@ def fetch_google_jwks():
         jwks = response.json()
         cache.set(GOOGLE_JWKS_CACHE_KEY, jwks, 60 * 60)
     return jwks
+
+
+def exchange_code_for_id_token(code):
+    """Menukar kode dari popup Google (tombol RePair di web) menjadi ID token."""
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        raise GoogleLoginError('Login Google belum tersedia. Hubungi pengelola RePair.')
+    try:
+        response = requests.post(GOOGLE_TOKEN_URL, data={
+            'code': code,
+            'client_id': settings.GOOGLE_CLIENT_ID,
+            'client_secret': settings.GOOGLE_CLIENT_SECRET,
+            # Kode dari popup Google Identity Services ditukar dengan redirect URI khusus ini.
+            'redirect_uri': 'postmessage',
+            'grant_type': 'authorization_code',
+        }, timeout=10)
+        response.raise_for_status()
+        id_token = response.json().get('id_token')
+    except (requests.RequestException, ValueError, AttributeError):
+        raise GoogleLoginError('Login Google belum berhasil. Silakan coba lagi.') from None
+    if not isinstance(id_token, str) or not id_token:
+        raise GoogleLoginError('Login Google belum berhasil. Silakan coba lagi.')
+    return id_token
 
 
 def verify_id_token(token):
