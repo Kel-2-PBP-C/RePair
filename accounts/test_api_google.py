@@ -105,7 +105,8 @@ class GoogleLoginApiTests(TestCase):
         self.assertIn("csrfToken", response.data)
         self.assertEqual(response.data["profile"], {
             "username": "noe.andrew", "email": "noe.andrew@gmail.com", "full_name": "Noe Andrew",
-            "domicile": "", "social_contact": "", "is_complete": False,
+            "domicile": "", "domicile_code": "", "social_contact": "",
+            "preferred_categories": [], "is_complete": False,
         })
         self.assertEqual(self.profile_status(), 200)
 
