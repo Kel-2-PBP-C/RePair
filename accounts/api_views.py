@@ -73,8 +73,10 @@ class GoogleLoginView(AccountApiView):
             )
         serializer = GoogleLoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         try:
-            claims = google_auth.verify_id_token(serializer.validated_data["id_token"])
+            id_token = data.get("id_token") or google_auth.exchange_code_for_id_token(data["code"])
+            claims = google_auth.verify_id_token(id_token)
             user = google_auth.account_for_claims(claims, username=unique_username_from_email(claims["email"]))
         except google_auth.GoogleAccountLinkRequired:
             # Penautan akun lama butuh password; di app pengguna cukup login dengan username dan password.

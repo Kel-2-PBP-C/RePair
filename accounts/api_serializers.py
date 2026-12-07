@@ -64,7 +64,14 @@ class RegisterSerializer(serializers.Serializer):
 
 
 class GoogleLoginSerializer(serializers.Serializer):
-    id_token = serializers.CharField(max_length=4096, trim_whitespace=True)
+    # Android mengirim ID token; tombol Google di web mengirim kode dari popup.
+    id_token = serializers.CharField(max_length=4096, required=False)
+    code = serializers.CharField(max_length=1024, required=False)
+
+    def validate(self, attrs):
+        if not attrs.get("id_token") and not attrs.get("code"):
+            raise serializers.ValidationError({"id_token": "Kirim id_token atau code dari Google."})
+        return attrs
 
 
 class LoginSerializer(serializers.Serializer):

@@ -1,6 +1,8 @@
 import time
 from unittest.mock import patch
 
+import requests
+
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -187,3 +189,67 @@ class GoogleLoginApiTests(TestCase):
         # API tidak boleh dialihkan ke halaman HTML Lengkapi Profil milik web.
         response = self.client.get(reverse("profile_post_api:posts-list"))
         self.assertEqual(response.status_code, 200)
+
+    def google_code_login(self, code="code-from-popup", error=None):
+        with patch("accounts.google_auth.exchange_code_for_id_token", return_value="id-token-from-code",
+                   side_effect=error) as exchange,                 patch("accounts.google_auth.verify_id_token", return_value=CLAIMS) as verify:
+            response = self.client.post(
+                reverse("accounts_api:google"), {"code": code},
+                format="json", HTTP_X_CSRFTOKEN=self.csrf(),
+            )
+        self.exchange, self.verify = exchange, verify
+        return response
+
+    def test_code_from_the_web_popup_signs_in_like_an_id_token(self):
+        # Di Chrome tombol hijau RePair membuka popup Google yang mengembalikan kode otorisasi.
+        response = self.google_code_login()
+
+        self.assertEqual(response.status_code, 200)
+        self.exchange.assert_called_once_with("code-from-popup")
+        self.verify.assert_called_once_with("id-token-from-code")
+        self.assertEqual(response.data["profile"]["username"], "noe.andrew")
+        self.assertEqual(self.profile_status(), 200)
+
+    def test_code_that_google_rejects_is_shown(self):
+        message = "Login Google belum berhasil. Silakan coba lagi."
+        response = self.google_code_login(error=google_auth.GoogleLoginError(message))
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["detail"], message)
+        self.verify.assert_not_called()
+        self.assertEqual(self.profile_status(), 401)
+
+
+@override_settings(GOOGLE_CLIENT_ID=CLIENT_ID, GOOGLE_CLIENT_SECRET="web-secret")
+@patch("accounts.google_auth.requests.post")
+class ExchangeGoogleCodeTests(SimpleTestCase):
+    """Django menukar kode popup Google dengan ID token memakai client Web yang sama dengan situs."""
+
+    def test_exchanges_the_code_for_an_id_token(self, post):
+        post.return_value.json.return_value = {"id_token": "id-token-from-code", "access_token": "x"}
+
+        self.assertEqual(google_auth.exchange_code_for_id_token("code-from-popup"), "id-token-from-code")
+
+        url, = post.call_args.args
+        self.assertEqual(url, "https://oauth2.googleapis.com/token")
+        self.assertEqual(post.call_args.kwargs["data"], {
+            "code": "code-from-popup", "client_id": CLIENT_ID, "client_secret": "web-secret",
+            "redirect_uri": "postmessage", "grant_type": "authorization_code",
+        })
+        self.assertIn("timeout", post.call_args.kwargs)
+
+    def test_rejected_code_raises_a_login_error(self, post):
+        post.return_value.raise_for_status.side_effect = requests.HTTPError("400 invalid_grant")
+        with self.assertRaises(google_auth.GoogleLoginError):
+            google_auth.exchange_code_for_id_token("kode-kedaluwarsa")
+
+    def test_response_without_id_token_raises_a_login_error(self, post):
+        post.return_value.json.return_value = {"access_token": "x"}
+        with self.assertRaises(google_auth.GoogleLoginError):
+            google_auth.exchange_code_for_id_token("code-from-popup")
+
+    @override_settings(GOOGLE_CLIENT_SECRET="")
+    def test_missing_client_secret_raises_without_calling_google(self, post):
+        with self.assertRaises(google_auth.GoogleLoginError):
+            google_auth.exchange_code_for_id_token("code-from-popup")
+        post.assert_not_called()
