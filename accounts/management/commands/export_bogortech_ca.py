@@ -9,6 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 class Command(BaseCommand):
     help = 'Ekspor CA yang sudah dipercaya sistem; tidak mengubah atau menonaktifkan verifikasi TLS.'
 
+    # KUIS: Sertifikat API - Menggabungkan CA Requests dan CA tepercaya sistem menjadi bundle PEM tanpa mematikan verifikasi TLS.
     def handle(self, *args, **options):
         context = ssl.create_default_context()
         certificates = context.get_ca_certs(binary_form=True)

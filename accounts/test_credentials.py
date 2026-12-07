@@ -20,6 +20,7 @@ class GoogleCredentialTests(TestCase):
     password = "RakitAkun!729Biru"
     replacement_password = "GantiSandi!938Hijau"
 
+    # KUIS: Uji kredensial Google - membuat akun uji dengan pilihan password terpasang dan kelengkapan profil.
     def google_user(self, *, configured=False, complete=False, **changes):
         values = {
             "username": "repair-member" if configured else "google_pending-member",
@@ -36,6 +37,7 @@ class GoogleCredentialTests(TestCase):
         GoogleIdentity.objects.create(user=user, subject=f"subject-{user.pk}", email=user.email)
         return user
 
+    # KUIS: Uji kredensial Google - membuka sesi pengguna dengan penanda verifikasi Google terbaru atau penanda yang diuji.
     def verified_session(self, user, *, client=None, marker=None):
         client = client or self.client
         client.force_login(user)
@@ -44,16 +46,19 @@ class GoogleCredentialTests(TestCase):
         session.save()
         return client
 
+    # KUIS: Uji kredensial Google - mengirim username/password dasar dengan penggantian data sesuai skenario.
     def submit(self, *, client=None, **changes):
         data = {"username": "repair-member", "password": self.password}
         data.update(changes)
         return (client or self.client).post(reverse("accounts:credentials"), data)
 
+    # KUIS: Uji pembuatan kredensial - memastikan username lama dan status tanpa password tetap tersimpan.
     def assert_setup_unchanged(self, user, original_username):
         user.refresh_from_db()
         self.assertEqual(user.username, original_username)
         self.assertFalse(user.has_usable_password())
 
+    # KUIS: Uji Lengkapi Profil - menyelesaikan review melalui Lewati Dulu dan memeriksa tujuan serta pembersihan penanda sesi.
     def finish_profile_review(self, *, client=None, expected=None):
         client = client or self.client
         response = client.post(reverse("accounts:complete_profile"), {"action": "skip"})
@@ -62,6 +67,7 @@ class GoogleCredentialTests(TestCase):
         )
         self.assertNotIn(google_auth.PROFILE_REVIEW_KEY, client.session)
 
+    # KUIS: Uji kredensial Google - menolak akses tamu tanpa sesi Google dan mempertahankan akun yang belum dikonfigurasi.
     def test_guest_cannot_create_credentials_without_google(self):
         user = self.google_user()
         for method in (self.client.get, self.client.post):
@@ -73,6 +79,7 @@ class GoogleCredentialTests(TestCase):
             self.assertNotIn(SESSION_KEY, self.client.session)
         self.assert_setup_unchanged(user, "google_pending-member")
 
+    # KUIS: Uji kredensial Google - mengeluarkan sesi login yang tidak memiliki bukti verifikasi Google terbaru.
     def test_an_authenticated_session_without_recent_google_proof_cannot_configure(self):
         user = self.google_user()
         self.client.force_login(user)
@@ -82,6 +89,7 @@ class GoogleCredentialTests(TestCase):
         self.assertNotIn(SESSION_KEY, self.client.session)
         self.assert_setup_unchanged(user, "google_pending-member")
 
+    # KUIS: Uji kredensial Google - mencegah akun tanpa identitas Google membuat atau mengganti kredensial lewat endpoint ini.
     def test_non_google_member_cannot_configure_or_replace_credentials_through_this_endpoint(self):
         user = User.objects.create_user(username="legacy-member", email="legacy@example.com", password=self.password)
         Profile.objects.create(user=user)
@@ -93,6 +101,7 @@ class GoogleCredentialTests(TestCase):
         self.assertTrue(user.check_password(self.password))
         self.assertFalse(GoogleIdentity.objects.exists())
 
+    # KUIS: Uji bukti Google - menolak waktu kedaluwarsa/masa depan, pengguna berbeda, dan bentuk penanda yang tidak valid.
     def test_expired_future_wrong_user_and_malformed_google_proof_cannot_configure(self):
         user = self.google_user()
         markers = [
@@ -115,6 +124,7 @@ class GoogleCredentialTests(TestCase):
                 self.assertNotIn(SESSION_KEY, self.client.session)
                 self.assert_setup_unchanged(user, "google_pending-member")
 
+    # KUIS: Uji pendaftaran Google - menyimpan username serta hash password tanpa menerima perubahan email atau ID pengguna kiriman.
     def test_new_member_creates_username_and_hashed_password_then_completes_profile(self):
         user = self.google_user()
         self.verified_session(user)
@@ -132,6 +142,7 @@ class GoogleCredentialTests(TestCase):
         self.assertEqual(self.client.get(reverse("accounts:complete_profile")).status_code, 200)
         self.assertEqual(self.client.session[google_auth.PROFILE_REVIEW_KEY], user.pk)
 
+    # KUIS: Uji pembuatan kredensial - mempertahankan profil lama dan menampilkan datanya kembali pada Lengkapi Profil.
     def test_existing_google_member_without_username_keeps_completed_profile(self):
         user = self.google_user(complete=True)
         self.verified_session(user)
@@ -146,6 +157,7 @@ class GoogleCredentialTests(TestCase):
         self.finish_profile_review()
         self.assertEqual(self.client.get(reverse("core:landing")).status_code, 200)
 
+    # KUIS: Uji validasi kredensial - menolak username duplikat/tidak valid dan password lemah tanpa penyimpanan sebagian.
     def test_invalid_username_duplicate_and_weak_password_do_not_partially_configure(self):
         user = self.google_user()
         User.objects.create_user(username="taken-member", email="other@example.com", password=self.password)
@@ -163,6 +175,7 @@ class GoogleCredentialTests(TestCase):
                 self.assert_setup_unchanged(user, "google_pending-member")
         self.assertEqual(User.objects.count(), 2)
 
+    # KUIS: Uji pengulangan form kredensial - mencegah penggantian username/password lewat pengiriman ulang setelah sukses.
     def test_credentials_cannot_be_reconfigured_by_replaying_successful_setup(self):
         user = self.google_user(complete=True)
         self.verified_session(user)
@@ -173,6 +186,7 @@ class GoogleCredentialTests(TestCase):
         self.assertTrue(user.check_password(self.password))
         self.assertFalse(user.check_password(self.replacement_password))
 
+    # KUIS: Uji login pengguna lama - memverifikasi kredensial sambil mempertahankan hash password, akun, grup, dan status staf.
     def test_returning_member_uses_existing_credentials_without_replacing_account_or_roles(self):
         user = self.google_user(configured=True, complete=True, is_staff=True)
         group = Group.objects.create(name="existing-role")
@@ -194,6 +208,7 @@ class GoogleCredentialTests(TestCase):
         self.finish_profile_review()
         self.assertEqual(self.client.get(reverse("core:landing")).status_code, 200)
 
+    # KUIS: Uji login pengguna lama - menolak username akun lain dan email sebagai pengganti username akun Google saat ini.
     def test_returning_member_cannot_switch_to_another_account_or_use_email_as_username(self):
         user = self.google_user(configured=True, complete=True)
         other = User.objects.create_user(username="other-member", email="other@example.com", password=self.password)
@@ -210,6 +225,7 @@ class GoogleCredentialTests(TestCase):
         self.assertEqual(User.objects.count(), 2)
         self.assertEqual(GoogleIdentity.objects.get().user_id, user.pk)
 
+    # KUIS: Uji login pengguna lama - membatasi halaman aplikasi sampai password benar dan review profil selesai.
     def test_wrong_existing_password_blocks_business_pages_until_success(self):
         user = self.google_user(configured=True, complete=True)
         self.verified_session(user)
@@ -224,6 +240,7 @@ class GoogleCredentialTests(TestCase):
         self.finish_profile_review(expected=reverse("accounts:profile"))
         self.assertEqual(self.client.get(reverse("core:landing")).status_code, 200)
 
+    # KUIS: Uji pembatasan kredensial - mempertahankan blokir lima kegagalan lintas sesi sampai jendela waktu berakhir.
     def test_five_failed_credentials_remain_blocked_across_google_sessions_until_window_resets(self):
         user = self.google_user(configured=True, complete=True)
         self.verified_session(user)
@@ -251,6 +268,7 @@ class GoogleCredentialTests(TestCase):
         profile.refresh_from_db()
         self.assertEqual(profile.credential_failed_attempts, 0)
 
+    # KUIS: Uji review profil - mencegah refresh kredensial atau URL langsung melewati Lengkapi Profil yang masih tertunda.
     def test_pending_review_cannot_be_skipped_by_credentials_refresh_or_direct_app_url(self):
         user = self.google_user(configured=True, complete=True)
         self.verified_session(user)
@@ -269,6 +287,7 @@ class GoogleCredentialTests(TestCase):
         self.finish_profile_review()
         self.assertEqual(self.client.get(reverse("core:landing")).status_code, 200)
 
+    # KUIS: Uji review profil - menampilkan kembali preferensi tersimpan setiap login meskipun onboarding sebelumnya dilewati.
     def test_previously_skipped_member_reviews_existing_preferences_after_each_login(self):
         user = self.google_user(configured=True)
         profile = Profile.objects.get(user=user)
@@ -289,6 +308,7 @@ class GoogleCredentialTests(TestCase):
             self.assertEqual(GoogleIdentity.objects.get().user_id, user.pk)
             self.assertEqual(User.objects.count(), 1)
 
+    # KUIS: Uji penanda kredensial - mengikat status lengkap pada ID pengguna dan hash autentikasi password yang benar.
     def test_completion_marker_is_bound_to_the_current_user_and_password_hash(self):
         user = self.google_user(configured=True, complete=True)
         self.verified_session(user)
@@ -306,6 +326,7 @@ class GoogleCredentialTests(TestCase):
                     fetch_redirect_response=False,
                 )
 
+    # KUIS: Uji CSRF kredensial - menolak POST tanpa token meskipun Google sudah diverifikasi, lalu menerima token yang benar.
     def test_form_post_requires_csrf_even_with_recent_google_authentication(self):
         user = self.google_user()
         client = Client(enforce_csrf_checks=True)
@@ -319,6 +340,7 @@ class GoogleCredentialTests(TestCase):
 
 @override_settings(**GOOGLE_SETTINGS)
 class PublicEntryAndLegalTests(TestCase):
+    # KUIS: Uji halaman publik - membuka landing, syarat, dan privasi tanpa sesi Google serta memeriksa informasi aplikasinya.
     def test_guest_homepage_and_legal_urls_are_public_without_google_session(self):
         home = self.client.get("/")
         self.assertEqual(home.status_code, 200)
@@ -337,6 +359,7 @@ class PublicEntryAndLegalTests(TestCase):
                 self.assertContains(response, "RePair")
                 self.assertNotIn(SESSION_KEY, self.client.session)
 
+    # KUIS: Uji halaman publik - tetap mengizinkan syarat dan privasi untuk akun Google yang kredensialnya belum selesai.
     def test_incomplete_google_member_can_read_legal_pages_without_credentials(self):
         user = User.objects.create_user(username="google_public-member", email="public@example.com", password=None)
         Profile.objects.create(user=user)

@@ -35,6 +35,7 @@ CREDENTIAL_PATTERNS = (
 )
 
 
+# KUIS: Pengaman Git - Menjalankan Git dan mengembalikan bytes hasil tanpa membocorkan detail kegagalan.
 def git(*arguments: str) -> bytes:
     try:
         result = subprocess.run(
@@ -49,10 +50,12 @@ def git(*arguments: str) -> bytes:
     return result.stdout
 
 
+# KUIS: Pengaman Git - Mengubah path bytes menjadi teks sambil mempertahankan byte non-UTF-8.
 def decode_path(value: bytes) -> str:
     return value.decode("utf-8", errors="surrogateescape")
 
 
+# KUIS: Pengaman Git - Menolak path kredensial, database, artefak lokal, worktree, dan submodule.
 def path_problem(path: str, mode: str) -> str | None:
     parts = PurePosixPath(path).parts
     lowered = [part.lower() for part in parts]
@@ -71,6 +74,7 @@ def path_problem(path: str, mode: str) -> str | None:
     return None
 
 
+# KUIS: Pengaman Git - Mendeteksi pola rahasia pada teks dan memvalidasi placeholder .env.example.
 def credential_problems(data: bytes, path: str) -> list[str]:
     if b"\0" in data:
         return []  # Binary images/fonts are not text credentials.
@@ -95,11 +99,13 @@ def credential_problems(data: bytes, path: str) -> list[str]:
 
 
 class Scanner:
+    # KUIS: Pengaman Git - Menyiapkan kumpulan temuan serta cache blob dan commit yang sudah diperiksa.
     def __init__(self) -> None:
         self.issues: set[tuple[str, str]] = set()
         self.blobs: dict[str, bytes] = {}
         self.checked_trees: set[str] = set()
 
+    # KUIS: Pengaman Git - Memeriksa path dan isi blob terpilih dengan cache agar data yang sama dibaca sekali.
     def check_entries(self, entries: list[tuple[str, str, str]], contents: set[str] | None = None) -> None:
         for mode, oid, path in entries:
             problem = path_problem(path, mode)
@@ -113,6 +119,7 @@ class Scanner:
             for problem in credential_problems(self.blobs[oid], path):
                 self.issues.add((path, problem))
 
+    # KUIS: Pengaman Git - Memeriksa path index, konflik merge, dan isi berkas yang berubah di staging.
     def index(self) -> None:
         entries = []
         for raw in git("ls-files", "--stage", "-z").split(b"\0"):
@@ -132,6 +139,7 @@ class Scanner:
         }
         self.check_entries(entries, changed)
 
+    # KUIS: Pengaman Git - Memeriksa seluruh path dan blob dalam sebuah commit yang belum dipindai.
     def commit(self, revision: str) -> None:
         oid = git("rev-parse", "--verify", revision + "^{commit}").decode("ascii").strip()
         if oid in self.checked_trees:
@@ -146,6 +154,7 @@ class Scanner:
             entries.append((mode, blob_oid, decode_path(path)))
         self.check_entries(entries)
 
+    # KUIS: Pengaman Git - Memvalidasi input hook dan memeriksa tip serta commit baru yang akan dikirim.
     def pre_push(self, lines: list[str]) -> None:
         for line in lines:
             if not line.strip():
@@ -177,6 +186,7 @@ class Scanner:
                 self.commit(oid)
 
 
+# KUIS: Pengaman Git - Memilih mode pemeriksaan dan mengembalikan status lulus, temuan, atau kegagalan aman.
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)

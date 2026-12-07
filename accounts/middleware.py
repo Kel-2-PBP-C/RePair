@@ -5,6 +5,7 @@ from .models import GoogleIdentity, Profile
 from . import google_auth
 
 
+# KUIS: Lengkapi Profil - Memeriksa status onboarding atau kelengkapan profil lama untuk menentukan kebutuhan pengisian.
 def google_profile_complete(user):
     profile = Profile.objects.filter(user=user).first()
     return bool(
@@ -17,9 +18,11 @@ def google_profile_complete(user):
 
 
 class GoogleProfileCompletionMiddleware:
+    # KUIS: Middleware Akun - Menyimpan handler berikutnya dalam rantai pemrosesan request Django.
     def __init__(self, get_response):
         self.get_response = get_response
 
+    # KUIS: Middleware Akun - Mengarahkan akun Google ke kredensial atau Lengkapi Profil sambil tetap mengizinkan halaman pengecualian.
     def __call__(self, request):
         if request.user.is_authenticated and not request.path.startswith('/admin/'):
             try:
@@ -33,11 +36,15 @@ class GoogleProfileCompletionMiddleware:
                 'accounts:google_link',
                 'accounts:region_search',
                 'accounts:credentials', 'core:terms', 'core:privacy', 'home',
+                'accounts_api:csrf', 'accounts_api:register', 'accounts_api:login',
+                'accounts_api:logout', 'accounts_api:profile',
             }
             public = {
                 'accounts:auth', 'accounts:login', 'accounts:register', 'accounts:logout',
                 'accounts:google_login', 'accounts:google_callback', 'accounts:google_link',
                 'accounts:credentials', 'core:terms', 'core:privacy', 'home',
+                'accounts_api:csrf', 'accounts_api:register', 'accounts_api:login',
+                'accounts_api:logout',
             }
             is_google = GoogleIdentity.objects.filter(user=request.user).exists()
             review_pending = request.session.get(google_auth.PROFILE_REVIEW_KEY) == request.user.pk

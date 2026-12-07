@@ -1,3 +1,4 @@
+# KUIS: Uji konfigurasi - mengisolasi database memori, email, cache, dan kredensial API dari lingkungan produksi.
 """Konfigurasi test dengan database terpisah dari production."""
 
 import os

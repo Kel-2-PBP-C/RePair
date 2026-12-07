@@ -8,6 +8,7 @@ from accounts.models import GoogleIdentity
 class Command(BaseCommand):
     help = 'Tautkan akun lama setelah pengelola memverifikasi kendali akun dan Google subject.'
 
+    # KUIS: Tautkan Google Admin - Mendefinisikan argumen username, subject, email, konfirmasi verifikasi, dan dry-run command.
     def add_arguments(self, parser):
         parser.add_argument('--username', required=True)
         parser.add_argument('--subject', required=True)
@@ -15,6 +16,7 @@ class Command(BaseCommand):
         parser.add_argument('--confirm-verified', action='store_true')
         parser.add_argument('--dry-run', action='store_true')
 
+    # KUIS: Tautkan Google Admin - Memeriksa konfirmasi pengelola dan benturan identitas sebelum menautkan akun lama atau melakukan dry-run.
     def handle(self, *args, **options):
         if not options['confirm_verified']:
             raise CommandError('Verifikasi kendali akun lama dan subject dari ID token Google yang sah terlebih dahulu; lalu gunakan --confirm-verified.')

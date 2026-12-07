@@ -29,12 +29,14 @@ class GoogleLoginError(Exception):
 
 
 class GoogleAccountLinkRequired(GoogleLoginError):
+    # KUIS: Tautkan Google - Membawa ID akun lama dan klaim Google ketika login memerlukan verifikasi akun lama.
     def __init__(self, user_id, claims):
         super().__init__('Verifikasi akun RePair lama untuk menautkan Google.')
         self.user_id = user_id
         self.claims = claims
 
 
+# KUIS: Login Google - Memastikan kredensial tersedia dan callback memakai URL yang diizinkan untuk lokal atau produksi.
 def configured():
     parsed = urlsplit(settings.GOOGLE_REDIRECT_URI)
     return bool(
@@ -49,6 +51,7 @@ def configured():
     )
 
 
+# KUIS: Login Google - Membuat klien OAuth Authlib dengan scope identitas dasar, metadata OIDC, dan PKCE S256.
 @lru_cache(maxsize=8)
 def _client(client_id, client_secret):
     oauth = OAuth()
@@ -62,14 +65,17 @@ def _client(client_id, client_secret):
     )
 
 
+# KUIS: Login Google - Mengambil klien OAuth menggunakan client ID dan secret dari pengaturan Django.
 def get_google_client():
     return _client(settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET)
 
 
+# KUIS: Login Google - Menghasilkan hash SHA-256 untuk menyimpan pembanding state, token, atau sesi.
 def digest(value):
     return hashlib.sha256(value.encode('utf-8')).hexdigest()
 
 
+# KUIS: Login Google - Membersihkan transaksi login dan state sementara Authlib dari sesi browser.
 def clear_transaction(request):
     request.session.pop(TRANSACTION_KEY, None)
     for key in list(request.session.keys()):
@@ -77,6 +83,7 @@ def clear_transaction(request):
             request.session.pop(key, None)
 
 
+# KUIS: Login Google - Membatasi percobaan, membuat state dan nonce, mencatat transaksi, lalu mengarahkan browser ke Google.
 def begin_login(request, next_url, reauthenticate=False):
     if not configured():
         raise GoogleLoginError('Login Google belum dikonfigurasi. Hubungi pengelola aplikasi.')
@@ -108,6 +115,7 @@ def begin_login(request, next_url, reauthenticate=False):
     return response
 
 
+# KUIS: Login Google - Memverifikasi state dan sesi, menghabiskan transaksi sekali pakai, serta menolak callback batal atau tanpa kode.
 def consume_login(request):
     context = request.session.get(TRANSACTION_KEY)
     state = request.GET.get('state', '')
@@ -134,6 +142,7 @@ def consume_login(request):
     return context
 
 
+# KUIS: Login Google - Memverifikasi token melalui Authlib serta memeriksa nonce, subject, dan email Google terverifikasi.
 def verified_claims(request, context):
     # Authlib memverifikasi tanda tangan, masa berlaku, issuer, audience, dan nonce.
     token = get_google_client().authorize_access_token(
@@ -164,12 +173,14 @@ def verified_claims(request, context):
     return {'subject': subject, 'email': email, 'name': claims.get('name') or ''}
 
 
+# KUIS: Login Google - Menolak akun nonaktif sebelum pengguna diizinkan masuk.
 def _active(user):
     if not user.is_active:
         raise GoogleLoginError('Akun ini tidak aktif. Hubungi pengelola aplikasi.')
     return user
 
 
+# KUIS: Login Google - Mencari akun melalui subject Google, meminta penautan akun lama, atau membuat user dan profil baru.
 def account_for_claims(claims):
     User = get_user_model()
     try:
@@ -201,6 +212,7 @@ def account_for_claims(claims):
         raise GoogleLoginError('Akun belum dapat disimpan. Silakan coba lagi atau hubungi pengelola.') from None
 
 
+# KUIS: Verifikasi Ulang Google - Memastikan bukti Google masih berlaku, waktunya masuk akal, dan milik pengguna yang sama.
 def recent_google_auth(request):
     marker = request.session.get(REAUTH_KEY, {})
     stamp = marker.get('time') if isinstance(marker, dict) else None
@@ -212,12 +224,14 @@ def recent_google_auth(request):
     )
 
 
+# KUIS: Kredensial RePair - Menyimpan penanda verifikasi yang terikat ke ID user dan hash autentikasi sesi.
 def mark_credentials_complete(request):
     request.session[CREDENTIALS_KEY] = {
         'user_id': request.user.pk, 'auth_hash': request.user.get_session_auth_hash(),
     }
 
 
+# KUIS: Kredensial RePair - Memeriksa penanda sesi agar hanya berlaku bagi user dan password yang masih sesuai.
 def credentials_complete(request):
     marker = request.session.get(CREDENTIALS_KEY, {})
     stamp = marker.get('auth_hash') if isinstance(marker, dict) else None
@@ -229,6 +243,7 @@ def credentials_complete(request):
     )
 
 
+# KUIS: Tautkan Google - Memeriksa akun aktif, password, kecocokan email, dan ketiadaan benturan identitas.
 def _link_eligible(user, claims):
     User = get_user_model()
     return bool(
@@ -241,6 +256,7 @@ def _link_eligible(user, claims):
     )
 
 
+# KUIS: Tautkan Google - Mengubah penanda token dan sesi menjadi filter hash untuk mencari tantangan penautan.
 def _link_filters(request):
     marker = request.session.get(LINK_SESSION_KEY, {})
     key = marker.get('key') if isinstance(marker, dict) else None
@@ -249,6 +265,7 @@ def _link_filters(request):
     return {'token_digest': digest(key), 'session_digest': digest(request.session.session_key)}
 
 
+# KUIS: Tautkan Google - Membatalkan tantangan penautan yang belum dipakai dan membersihkan penanda sesi.
 def clear_account_link(request):
     filters = _link_filters(request)
     if filters:
@@ -256,6 +273,7 @@ def clear_account_link(request):
     request.session.pop(LINK_SESSION_KEY, None)
 
 
+# KUIS: Tautkan Google - Mengambil tantangan milik sesi yang belum dipakai dan belum kedaluwarsa.
 def get_account_link_challenge(request):
     filters = _link_filters(request)
     if filters:
@@ -265,12 +283,14 @@ def get_account_link_challenge(request):
     return None
 
 
+# KUIS: Tautkan Google - Mereset hitungan kegagalan ketika jendela pembatasan password sudah berlalu.
 def _reset_link_window(challenge, now):
     if challenge.window_started <= now - timedelta(seconds=settings.GOOGLE_ACCOUNT_LINK_LOCKOUT):
         challenge.failed_attempts = 0
         challenge.window_started = now
 
 
+# KUIS: Tautkan Google - Merotasi sesi dan membuat tantangan berumur terbatas setelah memeriksa kelayakan akun lama.
 def begin_account_link(request, user_id, claims, next_url):
     User = get_user_model()
     request.session.cycle_key()
@@ -297,6 +317,7 @@ def begin_account_link(request, user_id, claims, next_url):
     request.session[LINK_SESSION_KEY] = {'key': key, 'next': next_url}
 
 
+# KUIS: Tautkan Google - Memverifikasi tantangan, username, dan password lama sebelum menyimpan GoogleIdentity secara atomik.
 def complete_account_link(request, password, username=None):
     User = get_user_model()
     filters = _link_filters(request)
