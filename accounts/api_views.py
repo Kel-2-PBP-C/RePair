@@ -25,6 +25,18 @@ class AccountApiView(APIView):
         # DRF hanya memeriksa CSRF untuk sesi yang sudah login; login dan register juga wajib token.
         SessionApiAuthentication().enforce_csrf(request)
 
+    def sign_in(self, request, user, status_code=status.HTTP_200_OK):
+        auth_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+        if GoogleIdentity.objects.filter(user=user).exists():
+            # Username dan password RePair sudah diverifikasi, sama seperti langkah kredensial di web.
+            google_auth.mark_credentials_complete(request)
+        profile, _ = Profile.objects.get_or_create(user=user)
+        # Django mengganti token CSRF saat login, jadi klien menerima token barunya di sini.
+        return Response(
+            {"csrfToken": get_token(request), "profile": ProfileSerializer(profile).data},
+            status=status_code,
+        )
+
 
 class CsrfTokenView(AccountApiView):
     def get(self, request):
@@ -36,15 +48,8 @@ class RegisterView(AccountApiView):
         self.enforce_csrf(request)
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
-        return Response(
-            {
-                "username": user.get_username(),
-                "email": user.email,
-                "detail": "Akun berhasil dibuat. Silakan login.",
-            },
-            status=status.HTTP_201_CREATED,
-        )
+        # Revisi app: setelah register pengguna langsung masuk ke halaman utama.
+        return self.sign_in(request, serializer.save(), status.HTTP_201_CREATED)
 
 
 class LoginView(AccountApiView):
@@ -52,16 +57,7 @@ class LoginView(AccountApiView):
         self.enforce_csrf(request)
         serializer = LoginSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
-        user = serializer.validated_data["user"]
-        auth_login(request, user)
-        if GoogleIdentity.objects.filter(user=user).exists():
-            # Username dan password RePair sudah diverifikasi, sama seperti langkah kredensial di web.
-            google_auth.mark_credentials_complete(request)
-        profile, _ = Profile.objects.get_or_create(user=user)
-        return Response({
-            "csrfToken": get_token(request),
-            "profile": ProfileSerializer(profile).data,
-        })
+        return self.sign_in(request, serializer.validated_data["user"])
 
 
 class LogoutView(AccountApiView):
