@@ -14,4 +14,9 @@ urlpatterns = [
     path("profile/complete/", api_views.ProfileCompleteView.as_view(), name="profile_complete"),
     path("profile/skip/", api_views.ProfileSkipView.as_view(), name="profile_skip"),
     path("regions/", api_views.RegionSearchView.as_view(), name="regions"),
+    path("settings/", api_views.SettingsView.as_view(), name="settings"),
+    path("settings/profile/", api_views.SettingsProfileView.as_view(), name="settings_profile"),
+    path("settings/preferences/", api_views.SettingsPreferencesView.as_view(), name="settings_preferences"),
+    path("settings/password/", api_views.SettingsPasswordView.as_view(), name="settings_password"),
+    path("settings/delete/", api_views.SettingsDeleteView.as_view(), name="settings_delete"),
 ]
