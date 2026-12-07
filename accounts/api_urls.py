@@ -11,4 +11,7 @@ urlpatterns = [
     path("google/", api_views.GoogleLoginView.as_view(), name="google"),
     path("logout/", api_views.LogoutView.as_view(), name="logout"),
     path("profile/", api_views.ProfileView.as_view(), name="profile"),
+    path("profile/complete/", api_views.ProfileCompleteView.as_view(), name="profile_complete"),
+    path("profile/skip/", api_views.ProfileSkipView.as_view(), name="profile_skip"),
+    path("regions/", api_views.RegionSearchView.as_view(), name="regions"),
 ]
