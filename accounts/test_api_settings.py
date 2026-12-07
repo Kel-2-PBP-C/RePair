@@ -48,6 +48,14 @@ class SettingsApiTestCase(TestCase):
     def settings_status(self):
         return self.client.get(reverse("accounts_api:settings")).status_code
 
+    def google_only_account(self):
+        self.user.set_unusable_password()
+        self.user.save()
+        GoogleIdentity.objects.create(user=self.user, subject="google-sub-1", email="noe@example.com")
+        # Mengganti password mengakhiri sesi lama, jadi akun Google ini masuk lagi.
+        self.client.force_login(self.user)
+        self.token = self.client.get(reverse("accounts_api:csrf")).data["csrfToken"]
+
 
 class SettingsDataTests(SettingsApiTestCase):
     def test_urls_use_api_accounts_settings_prefix(self):
@@ -115,7 +123,9 @@ class SettingsProfileTests(SettingsApiTestCase):
         self.assertEqual((profile.domicile, profile.domicile_code), ("Kota Depok, Jawa Barat", "32.76"))
         self.assertEqual(profile.preferred_categories, ["buku", "hobi"])
         self.assertEqual(profile.social_contact, "@noe.baru")
-        self.assertEqual(response.data["settings"]["initials"], "NS")
+        # Inisial web memakai dua kata pertama nama lengkap.
+        self.assertEqual(response.data["settings"]["full_name"], "Noe Andrew Silalahi")
+        self.assertEqual(response.data["settings"]["initials"], "NA")
 
     def test_profile_rules_match_the_web_form(self):
         User.objects.create_user(username="dipakai", email="dipakai@example.com", password=PASSWORD)
@@ -211,9 +221,7 @@ class SettingsPasswordTests(SettingsApiTestCase):
         self.assertIn("new_password2", self.change(new="12345678").data)
 
     def test_accounts_without_a_password_are_managed_by_google(self):
-        self.user.set_unusable_password()
-        self.user.save()
-        GoogleIdentity.objects.create(user=self.user, subject="google-sub-1", email="noe@example.com")
+        self.google_only_account()
 
         response = self.change()
 
@@ -246,11 +254,6 @@ class SettingsDeleteAccountTests(SettingsApiTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("confirm", response.data)
         self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
-
-    def google_only_account(self):
-        self.user.set_unusable_password()
-        self.user.save()
-        GoogleIdentity.objects.create(user=self.user, subject="google-sub-1", email="noe@example.com")
 
     def test_google_account_without_password_deletes_after_google_verification(self):
         self.google_only_account()
