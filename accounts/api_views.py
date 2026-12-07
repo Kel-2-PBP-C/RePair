@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.auth import login as auth_login, logout as auth_logout
+from django.db import IntegrityError
 from django.middleware.csrf import get_token
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
@@ -7,10 +8,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import google_auth
+from . import google_auth, regions
 from .api_serializers import (
     GoogleLoginSerializer, LoginSerializer, ProfileSerializer, RegisterSerializer, unique_username_from_email,
 )
+from .forms import GoogleProfileCompletionForm
 from .models import GoogleIdentity, Profile
 
 
@@ -96,13 +98,15 @@ class LogoutView(AccountApiView):
         return Response({"detail": "Kamu telah keluar dari akun."})
 
 
-class ProfileView(AccountApiView):
+class OwnProfileView(AccountApiView):
     permission_classes = (IsAuthenticated,)
 
     def get_object(self):
         profile, _ = Profile.objects.get_or_create(user=self.request.user)
         return profile
 
+
+class ProfileView(OwnProfileView):
     def get(self, request):
         return Response(ProfileSerializer(self.get_object()).data)
 
@@ -117,3 +121,56 @@ class ProfileView(AccountApiView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
+
+
+
+class RegionSearchView(AccountApiView):
+    """Dropdown lokasi Lengkapi Profil: kota/kabupaten BogorTech, sama dengan web."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        query = request.query_params.get("q", "")
+        if len(query) > regions.MAX_QUERY_LENGTH:
+            return Response(
+                {"detail": "Kata pencarian maksimal 80 karakter."}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            results = regions.search_regions(query)
+        except ValueError:
+            return Response({"detail": "Kata pencarian tidak valid."}, status=status.HTTP_400_BAD_REQUEST)
+        except regions.RegionServiceError:
+            return Response(
+                {"detail": "Daftar kota sementara tidak tersedia. Coba lagi sebentar."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response({"results": [{"code": region["code"], "label": region["label"]} for region in results]})
+
+
+class ProfileCompleteView(OwnProfileView):
+    """Simpan & Lanjutkan di Lengkapi Profil, dengan aturan form complete_profile web."""
+
+    def post(self, request):
+        form = GoogleProfileCompletionForm(request.data, user=request.user, instance=self.get_object())
+        if form.is_valid():
+            try:
+                profile = form.save()
+            except IntegrityError:
+                form.add_error("username", "Username ini sudah digunakan oleh akun lain.")
+            else:
+                return Response(ProfileSerializer(profile).data)
+        errors = {
+            ("non_field_errors" if field == "__all__" else field): list(messages)
+            for field, messages in form.errors.items()
+        }
+        return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ProfileSkipView(OwnProfileView):
+    """Lewati Dulu: onboarding selesai tanpa menyimpan isian."""
+
+    def post(self, request):
+        profile = self.get_object()
+        profile.onboarding_completed = True
+        profile.save(update_fields=["onboarding_completed"])
+        return Response(ProfileSerializer(profile).data)
