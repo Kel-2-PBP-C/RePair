@@ -51,7 +51,8 @@ class AccountsRestApiTests(TestCase):
         self.assertNotEqual(response.data["csrfToken"], old_token)
         self.assertEqual(response.data["profile"], {
             "username": "pengguna", "email": "pengguna@example.com", "full_name": "",
-            "domicile": "", "social_contact": "", "is_complete": False,
+            "domicile": "", "domicile_code": "", "social_contact": "",
+            "preferred_categories": [], "is_complete": False,
         })
         self.assertEqual(self.client.get(reverse("accounts_api:profile")).status_code, 200)
 
@@ -97,7 +98,8 @@ class AccountsRestApiTests(TestCase):
         self.assertNotEqual(response.data["csrfToken"], old_token)
         self.assertEqual(response.data["profile"], {
             "username": "barter", "email": "barter@example.com", "full_name": "Noe Andrew",
-            "domicile": "Depok", "social_contact": "@noe", "is_complete": True,
+            "domicile": "Depok", "domicile_code": "", "social_contact": "@noe",
+            "preferred_categories": [], "is_complete": True,
         })
 
     def test_login_accepts_email_and_rejects_wrong_password(self):
