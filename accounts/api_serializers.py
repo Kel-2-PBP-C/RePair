@@ -97,15 +97,25 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Profile
-        fields = ("username", "email", "full_name", "domicile", "social_contact", "is_complete")
+        fields = (
+            "username", "email", "full_name", "domicile", "domicile_code", "social_contact",
+            "preferred_categories", "is_complete",
+        )
         extra_kwargs = {
             "domicile": {"allow_blank": False},
             "social_contact": {"required": False},
+            # Kode wilayah dan kategori diisi lewat Lengkapi Profil (profile/complete/).
+            "domicile_code": {"read_only": True},
+            "preferred_categories": {"read_only": True},
         }
 
     @staticmethod
     def profile_complete(profile):
-        return bool(profile.user.get_full_name().strip() and profile.domicile.strip())
+        # Sama seperti web: onboarding yang selesai (atau dilewati) dianggap lengkap.
+        return bool(
+            profile.onboarding_completed
+            or (profile.user.get_full_name().strip() and profile.domicile.strip())
+        )
 
     def get_is_complete(self, profile):
         return self.profile_complete(profile)
