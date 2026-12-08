@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     'profile_post',
     'keranjang',
     'main_page',
+    'rest_framework',
 ]
 
 MIDDLEWARE = [

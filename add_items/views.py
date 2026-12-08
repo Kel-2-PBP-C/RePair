@@ -65,3 +65,69 @@ def delete_barter_ajax(request, pk):
         'message': 'Barang berhasil dihapus',
         'redirect_url': reverse('add_items:create'), #TODO: ini nanti diganti ke landing page aja
     }, status=200)
+
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.response import Response
+from rest_framework import status
+from barter_details.serializers import BarterSerializer
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def barter_api(request):
+    if request.method == 'GET':
+        barters = Barter.objects.select_related('owner').all()
+        serializer = BarterSerializer(barters, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    serializer = BarterSerializer(data=request.data)
+    if serializer.is_valid():
+        serializer.save(owner=request.user)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def barter_api_detail(request, pk):
+    barter = get_object_or_404(Barter, pk=pk)
+
+    if request.method == 'GET':
+        serializer = BarterSerializer(barter)
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+    if barter.owner_id != request.user.pk:
+        return Response(
+            {'message': 'Kamu bukan pemilik barang ini'},
+            status=status.HTTP_403_FORBIDDEN
+        )
+
+    if request.method in ['PUT', 'PATCH']:
+        serializer = BarterSerializer(
+            barter,
+            data=request.data,
+            partial=request.method == 'PATCH'
+        )
+
+        if serializer.is_valid():
+            serializer.save()
+            return Response(
+                serializer.data,
+                status=status.HTTP_200_OK
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if request.method == 'DELETE':
+        barter.delete()
+        return Response(
+            status=status.HTTP_204_NO_CONTENT
+        )
