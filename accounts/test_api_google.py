@@ -4,6 +4,7 @@ from unittest.mock import patch
 import requests
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from joserfc import jwt
@@ -103,6 +104,8 @@ class GoogleLoginApiTests(TestCase):
         self.assertTrue(GoogleIdentity.objects.filter(user=user, subject="google-sub-1").exists())
         self.assertTrue(Profile.objects.filter(user=user).exists())
         self.assertIn("csrfToken", response.data)
+        # Akun baru: app membuka Lengkapi Profil.
+        self.assertIs(response.data["new_account"], True)
         self.assertEqual(response.data["profile"], {
             "username": "noe.andrew", "email": "noe.andrew@gmail.com", "full_name": "Noe Andrew",
             "domicile": "", "domicile_code": "", "social_contact": "",
@@ -128,17 +131,62 @@ class GoogleLoginApiTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["profile"]["username"], "lama")
+        self.assertIs(response.data["new_account"], False)
         self.assertEqual(User.objects.count(), users_before)
 
-    def test_email_of_a_password_account_is_not_linked_automatically(self):
-        User.objects.create_user(username="barter", email="noe.andrew@gmail.com", password="x-Rahasia-2026")
+    def test_password_account_with_the_same_email_signs_in_directly(self):
+        # Revisi app: email sudah diverifikasi Google, jadi akun lama langsung ditautkan tanpa username/password.
+        user = User.objects.create_user(username="barter", email="Noe.Andrew@gmail.com", password="x-Rahasia-2026")
+        users_before = User.objects.count()
 
         response = self.google_login()
 
-        self.assertEqual(response.status_code, 409)
-        self.assertIn("username dan password", response.data["detail"])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["profile"]["username"], "barter")
+        self.assertIs(response.data["new_account"], False)
+        self.assertEqual(User.objects.count(), users_before)
+        self.assertTrue(GoogleIdentity.objects.filter(user=user, subject="google-sub-1").exists())
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("x-Rahasia-2026"))
+        self.assertEqual(self.profile_status(), 200)
+
+        # Login Google berikutnya memakai identitas yang sudah tertaut.
+        self.client.post(reverse("accounts_api:logout"), HTTP_X_CSRFTOKEN=self.csrf())
+        response = self.google_login()
+        self.assertEqual(response.data["profile"]["username"], "barter")
+        self.assertIs(response.data["new_account"], False)
+
+    def test_email_shared_by_two_accounts_is_not_linked(self):
+        for username in ("satu", "dua"):
+            User.objects.create_user(username=username, email="noe.andrew@gmail.com", password="x-Rahasia-2026")
+
+        response = self.google_login()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Hubungi pengelola", response.data["detail"])
         self.assertFalse(GoogleIdentity.objects.exists())
         self.assertEqual(self.profile_status(), 401)
+
+    def test_account_that_changed_before_linking_is_not_linked(self):
+        user = User.objects.create_user(username="barter", email="noe.andrew@gmail.com", password="x-Rahasia-2026")
+        pending = google_auth.GoogleAccountLinkRequired(user.pk, CLAIMS)
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+
+        with patch("accounts.google_auth.account_for_claims", side_effect=pending):
+            response = self.google_login()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["detail"], "Akun belum dapat ditautkan. Hubungi pengelola aplikasi.")
+        self.assertFalse(GoogleIdentity.objects.exists())
+
+    def test_link_that_collides_with_another_identity_is_rejected(self):
+        user = User.objects.create_user(username="barter", email="noe.andrew@gmail.com", password="x-Rahasia-2026")
+
+        with patch("accounts.google_auth.GoogleIdentity.objects.create", side_effect=IntegrityError):
+            with self.assertRaisesMessage(google_auth.GoogleLoginError, "berbenturan"):
+                google_auth.link_verified_account(user.pk, CLAIMS)
+        self.assertFalse(GoogleIdentity.objects.exists())
 
     def test_inactive_google_account_is_rejected(self):
         user = User.objects.create_user(username="lama", email="lama@gmail.com", password=None, is_active=False)

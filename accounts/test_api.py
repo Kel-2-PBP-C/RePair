@@ -39,27 +39,37 @@ class AccountsRestApiTests(TestCase):
 
     def test_register_creates_account_and_signs_in(self):
         old_token = self.csrf()
-        response = self.post("register", {
-            "username": "pengguna", "email": "Pengguna@Example.com", "password": "Rahasia-Kuat-2026",
-        }, old_token)
+        # Revisi app: Register cukup username dan password, tanpa email.
+        response = self.post("register", {"username": "pengguna", "password": "Rahasia-Kuat-2026"}, old_token)
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(username="pengguna")
-        self.assertEqual(user.email, "pengguna@example.com")
+        self.assertEqual(user.email, "")
         self.assertTrue(user.check_password("Rahasia-Kuat-2026"))
         self.assertTrue(Profile.objects.filter(user=user, domicile="").exists())
         # Revisi app: setelah register pengguna langsung masuk ke halaman utama.
         self.assertNotEqual(response.data["csrfToken"], old_token)
         self.assertEqual(response.data["profile"], {
-            "username": "pengguna", "email": "pengguna@example.com", "full_name": "",
+            "username": "pengguna", "email": "", "full_name": "",
             "domicile": "", "domicile_code": "", "social_contact": "",
             "preferred_categories": [], "is_complete": False,
         })
         self.assertEqual(self.client.get(reverse("accounts_api:profile")).status_code, 200)
 
+    def test_register_ignores_an_email_and_allows_many_accounts_without_one(self):
+        self.assertEqual(self.post("register", {
+            "username": "pertama", "email": "pertama@example.com", "password": "Rahasia-Kuat-2026",
+        }).status_code, 201)
+        self.client.post(reverse("accounts_api:logout"), HTTP_X_CSRFTOKEN=self.csrf())
+        self.assertEqual(
+            self.post("register", {"username": "kedua", "password": "Rahasia-Kuat-2026"}).status_code, 201,
+        )
+        self.assertEqual(
+            list(User.objects.order_by("username").values_list("username", "email")),
+            [("kedua", ""), ("pertama", "")],
+        )
+
     def test_register_session_can_save_profile_with_returned_token(self):
-        response = self.post("register", {
-            "username": "pengguna", "email": "pengguna@example.com", "password": "Rahasia-Kuat-2026",
-        })
+        response = self.post("register", {"username": "pengguna", "password": "Rahasia-Kuat-2026"})
         response = self.client.patch(
             reverse("accounts_api:profile"), {"domicile": "Depok"}, format="json",
             HTTP_X_CSRFTOKEN=response.data["csrfToken"],
@@ -69,15 +79,11 @@ class AccountsRestApiTests(TestCase):
 
     def test_register_rejects_duplicates_and_weak_password(self):
         self.make_user()
-        response = self.post("register", {
-            "username": "BARTER", "email": "barter@example.com", "password": "12345678",
-        })
+        response = self.post("register", {"username": "BARTER", "password": "Rahasia-Kuat-2026"})
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(set(response.data), {"username", "email"})
+        self.assertEqual(set(response.data), {"username"})
 
-        response = self.post("register", {
-            "username": "baru", "email": "baru@example.com", "password": "12345678",
-        })
+        response = self.post("register", {"username": "baru", "password": "12345678"})
         self.assertEqual(response.status_code, 400)
         self.assertIn("password", response.data)
 
