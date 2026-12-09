@@ -78,10 +78,14 @@ from barter_details.serializers import BarterSerializer
 def barter_api(request):
     if request.method == 'GET':
         barters = Barter.objects.select_related('owner').all()
-        serializer = BarterSerializer(barters, many=True)
+        serializer = BarterSerializer(
+            barters, many=True, context={'request': request}
+        )
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    serializer = BarterSerializer(data=request.data)
+    serializer = BarterSerializer(
+        data=request.data, context={'request': request}
+    )
     if serializer.is_valid():
         serializer.save(owner=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -95,7 +99,7 @@ def barter_api_detail(request, pk):
     barter = get_object_or_404(Barter, pk=pk)
 
     if request.method == 'GET':
-        serializer = BarterSerializer(barter)
+        serializer = BarterSerializer(barter, context={'request': request})
         return Response(
             serializer.data,
             status=status.HTTP_200_OK
@@ -111,7 +115,8 @@ def barter_api_detail(request, pk):
         serializer = BarterSerializer(
             barter,
             data=request.data,
-            partial=request.method == 'PATCH'
+            partial=request.method == 'PATCH',
+            context={'request': request},
         )
 
         if serializer.is_valid():
