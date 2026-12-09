@@ -275,6 +275,21 @@ def account_for_claims(claims, username=None):
         raise GoogleLoginError('Akun belum dapat disimpan. Silakan coba lagi atau hubungi pengelola.') from None
 
 
+# Revisi app: login Google di app menautkan akun lama dengan email yang sama tanpa meminta username/password,
+# karena Google sudah memverifikasi pemilik email itu. Kelayakan diperiksa ulang di dalam transaksi.
+def link_verified_account(user_id, claims):
+    User = get_user_model()
+    try:
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(pk=user_id).first()
+            if user is None or not _link_eligible(user, claims):
+                raise GoogleLoginError('Akun belum dapat ditautkan. Hubungi pengelola aplikasi.')
+            GoogleIdentity.objects.create(user=user, subject=claims['subject'], email=claims['email'])
+    except IntegrityError:
+        raise GoogleLoginError('Penautan berbenturan dengan identitas lain. Mulai lagi dari tombol Google.') from None
+    return user
+
+
 # KUIS: Verifikasi Ulang Google - Memastikan bukti Google masih berlaku, waktunya masuk akal, dan milik pengguna yang sama.
 def recent_google_auth(request):
     marker = request.session.get(REAUTH_KEY, {})

@@ -42,7 +42,7 @@ class AccountApiView(APIView):
         # DRF hanya memeriksa CSRF untuk sesi yang sudah login; login dan register juga wajib token.
         SessionApiAuthentication().enforce_csrf(request)
 
-    def sign_in(self, request, user, status_code=status.HTTP_200_OK):
+    def sign_in(self, request, user, status_code=status.HTTP_200_OK, **extra):
         auth_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
         if GoogleIdentity.objects.filter(user=user).exists():
             # Pemilik akun sudah terverifikasi lewat password atau Google, jadi langkah kredensial web dilewati.
@@ -50,7 +50,7 @@ class AccountApiView(APIView):
         profile, _ = Profile.objects.get_or_create(user=user)
         # Django mengganti token CSRF saat login, jadi klien menerima token barunya di sini.
         return Response(
-            {"csrfToken": get_token(request), "profile": ProfileSerializer(profile).data},
+            {"csrfToken": get_token(request), "profile": ProfileSerializer(profile).data, **extra},
             status=status_code,
         )
 
@@ -91,17 +91,18 @@ class GoogleLoginView(AccountApiView):
         try:
             id_token = data.get("id_token") or google_auth.exchange_code_for_id_token(data["code"])
             claims = google_auth.verify_id_token(id_token)
-            user = google_auth.account_for_claims(claims, username=unique_username_from_email(claims["email"]))
-        except google_auth.GoogleAccountLinkRequired:
-            # Penautan akun lama butuh password; di app pengguna cukup login dengan username dan password.
-            return Response(
-                {"detail": "Email ini sudah terdaftar di RePair. Masuk dengan username dan password."},
-                status=status.HTTP_409_CONFLICT,
-            )
+            known = GoogleIdentity.objects.filter(subject=claims["subject"]).exists()
+            try:
+                user = google_auth.account_for_claims(claims, username=unique_username_from_email(claims["email"]))
+                new_account = not known
+            except google_auth.GoogleAccountLinkRequired as pending:
+                # Revisi app: akun lama dengan email Google yang sama langsung masuk tanpa username/password.
+                user = google_auth.link_verified_account(pending.user_id, pending.claims)
+                new_account = False
         except google_auth.GoogleLoginError as error:
             return Response({"detail": str(error)}, status=status.HTTP_400_BAD_REQUEST)
-        # Revisi app: login Google langsung ke halaman utama tanpa langkah username/password.
-        return self.sign_in(request, user)
+        # Akun baru membuka Lengkapi Profil di app; akun yang pernah masuk langsung ke halaman utama.
+        return self.sign_in(request, user, new_account=new_account)
 
 
 class LogoutView(AccountApiView):
