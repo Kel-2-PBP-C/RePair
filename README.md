@@ -1,4 +1,4 @@
-# Re&Pair
+﻿# Re&Pair
 
 Nama Aplikasi: **Re&Pair**
 <br><br>
@@ -152,6 +152,9 @@ Create: Post Barang Baru, Read: Melihat daftar barang yang ada, Update: Menyedia
 <hr>
 
 3. Modul Detail Barter (PIC: Rasya Azyan Kautsar)
+Pada modul ini, user dapat melakukan business process utama untuk menukar barang dengan barang/jasa lainnya, dengan komponen berupa halaman Detail Barang (seperti Foto, Nama, Deskripsi, Kondisi Kelayakan Barang, Barang/Jasa yang ingin didapatkan (opsional), Lokasi Titik Temu, Tombol Keranjang, dan Tombol Ajukan Penawaran beserta dengan menu pengajuan barang).
+
+3. Modul Detail Barter (PIC: Rasya Azyan Kautsar)
 Pada modul ini, user dapat melakukan business process utama untuk menukar barang dengan barang/jasa lainnya, dengan komponen berupa halaman Detail Barang (seperti Foto, Nama, Deskripsi, Kondisi Kelayakan Barang, Barang/Jasa yang ingin didapatkan (opsional), Lokasi Titik Temu, Deadline Penawaran, Tombol Keranjang, dan Tombol Ajukan Penawaran beserta dengan menu pengajuan barang).
 
 Create: Buat penawaran , Read: Lihat data detail barang yang dipilih, Update:- , Delete: Batalkan penawaran.
@@ -163,48 +166,46 @@ Create: Buat penawaran , Read: Lihat data detail barang yang dipilih, Update:- ,
         <li>Pada saat user menekan button "Tambah ke Keranjang", user akan melihat sebuah modal konfirmasi untuk menyetujui atau membatalkan aksi. Jika button "Batal" ditekan maka akan kembali ke halaman barter detail. Sedangkan jika user menekan button "Ya", maka barang akan masuk ke keranjang dan akan muncul toast notifikasi.</li>
         <li>Pada saat user menekan button "Ajukan Penawaran", user akan melihat dapat mengisi pop up modal form untuk mengajukan penawaran, dengan parameter (Dropdown Jenis Penawaran[Barang/Jasa], Nama Barang/jasa, Deskripsi, URL Foto (hanya untuk barang), Tahun barang (hanya untuk barang), Kondisi dalam persentase (hanya untuk barang))</li>
         <li>Selain itu, bagi pemilik barang (barter owner), akan ada 3 action button khusus, yaitu button "Edit" (icon pensil), button "Tambah Barang" (icon '+'), dan button "Delete" (icon tempat sampah).</li>
-        <li>Pada saat menekan tambah barang, maka barter owner akan masuk ke dalam halaman baru untuk menambah barang, dengan parameter berupa Nama, Deskripsi, URL Foto, Tahun, Kondisi, Persentase Kelayakan, Metode Pengiriman, dan Domisili.</li>
-        <li>Pada saat menekan edit barang, maka akan muncul form yang sama namun Autofill.</li>
-        <li>Pada saat menekan hapus barang, maka akan muncul modal konfirmasi dengan opsi button "Ya" dan "Tidak".</li>
+        <li>Pada saat menekan tambah barang, maka barter owner akan masuk ke dalam halaman baru untuk menambah barang, dengan parameter berupa Nama, Deskripsi, URL Foto, Tahun, Kondisi, Persentase Kelayakan, Metode Pengiriman, dan Domisili.<li>
+        <li>Pada saat menekan edit barang, maka akan muncul form yang sama namun Autofill.<li>
+        <li>Pada saat menekan hapus barang, maka akan muncul modal konfirmasi dengan opsi button "Ya" dan "Tidak".<li>
     </ul>
     2. CRUD
-        1. CREATE
+        a. CREATE
         <ul>
             <li>Pada halaman ini, user (selain pemilik barang) dapat membuat Bid Request yang dapat berupa barang ataupun jasa.</li>
             <li>Selain itu, pemilik barang juga dapat menambahkan barang melalui floating button yang terdapat pada halaman ini.</li>
         </ul>
-        2. READ
+        b. READ
         <ul>
             <li>Membaca informasi dari barang yang telah dibuat oleh pemilik barang, berupa foto, nama barang, tahub barang, kondisi barang, metode pengantaran, domisili, barang yang ingin ditukarkan serta deskripsi barang</li>
             <li>User juga dapat melihat pemilik barang dan kontak yang dilampirkan oleh pemilik barang</li>
             <li>Terakhir, user juga dapat melihat barang lain yang sedang ditawarkan oleh pemilik barang</li>
         </ul>
-        3. UPDATE
+        c. UPDATE
         <ul>
             <li>Pada halaman ini, pemilik barang bisa mengedit beberapa parameter yang dapat diubah dan melekat pada barang yang dimiliki</li>
         </ul>
-        4. DELETE
+        c. DELETE
         <ul>
             <li>Pada halaman ini juga, pemilik barang dapat menghapus barang yang pernah ditawarkan apabila barang tersebut tidak jadi ditawarkan</li>
         </ul>
     3. AI Disclosure
-        1. Tools
+        a. Tools
         <ul>
             <li>Claude Sonnet 5.5</li>
         </ul>
-        2. Prompt Strategy
+        b. Prompt Strategy
         <ul>
             <li>Menggunakan AI untuk membantu melengkapi dan menyesuaikan test case dengan models terbaru.</li>
             <li>Menggunakan AI untuk dasar dalam membuat function-function dasar JavaScript sebelum diimplementasikan pada barter_details.</li>
             <li>Menggunakan AI untuk membuat toast notification untuk menampilkan pesan konfirmasi kepada user.</li>
             <li>Menggunakan AI untuk membantu membuat svg icon pada halaman barter details</li>
         </ul>
-        3. Prompting Log
+        c. Prompting Log
         <ul>
             <li>Membantu Melengkapi & Menyempurnakan Test Case: https://claude.ai/share/82c241f3-bf2c-41bb-a4c4-455d0c09cdc1</li>
         </ul>
-
-<hr>
 
 4. Modul Keranjang (PIC: Naila Salsabila)
 Modul Keranjang memungkinkan pengguna menyimpan barang barter yang menarik agar dapat dilihat dan dipertimbangkan kembali sebelum mengajukan penawaran.

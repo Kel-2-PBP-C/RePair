@@ -19,20 +19,31 @@ if not SECRET_KEY:
     # Fallback hanya untuk lokal; hosting wajib memiliki secret tetap.
     SECRET_KEY = 'django-insecure-n(gc2^gvo-wek=hiu4#099z%i&y$i7er#3%mjmfkc5so8f%bmc'
 
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:51505",
+]
+CORS_ALLOW_CREDENTIALS = True
 
 # KUIS: Deployment - Menentukan mode debug dan daftar host yang diizinkan.
 DEBUG = os.getenv('DEBUG', str(not PRODUCTION)).lower() == 'true'
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "noe-andrew-repair.pws.cs.ui.ac.id"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "noe-andrew-repair.pws.cs.ui.ac.id", "10.0.2.2"]
 # KUIS: API Mobile - Android Emulator menjangkau Django di laptop melalui alamat 10.0.2.2.
 if DEBUG:
     ALLOWED_HOSTS.append("10.0.2.2")
 
+CORS_ALLOWED_ORIGIN_REGEXES = []
+if not PRODUCTION:
+    CORS_ALLOWED_ORIGIN_REGEXES = [
+        r"^http://localhost:\d+$",
+        r"^http://127\.0\.0\.1:\d+$",
+    ]
 
 # KUIS: Integrasi Modul - Mendaftarkan komponen Django serta aplikasi akun dan modul tim.
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
+    'rest_framework.authtoken',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
@@ -129,7 +140,6 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
-
 # KUIS: Bahasa dan Waktu - Menetapkan bahasa default, zona waktu UTC, dan dukungan internasionalisasi.
 LANGUAGE_CODE = 'en-us'
 
@@ -178,7 +188,8 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 SESSION_COOKIE_SECURE = PRODUCTION
 CSRF_COOKIE_SECURE = PRODUCTION
-CSRF_TRUSTED_ORIGINS = ['https://noe-andrew-repair.pws.cs.ui.ac.id']
+
+CSRF_TRUSTED_ORIGINS = ['https://noe-andrew-repair.pws.cs.ui.ac.id', "http://localhost:51505",]
 # KUIS: API Mobile - Mengizinkan Flutter Web memanggil /api/ dengan cookie sesi dari origin yang terdaftar.
 CORS_URLS_REGEX = r'^/api/.*$'
 CORS_ALLOW_CREDENTIALS = True
@@ -188,6 +199,7 @@ CORS_ALLOWED_ORIGINS = [
 if DEBUG:
     CORS_ALLOWED_ORIGINS += ['http://localhost:7357', 'http://127.0.0.1:7357']
 CSRF_TRUSTED_ORIGINS += CORS_ALLOWED_ORIGINS
+
 # Hanya aktifkan jika proxy tepercaya menimpa header ini.
 if os.getenv('DJANGO_TRUST_PROXY_HTTPS', 'False').lower() == 'true':
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
