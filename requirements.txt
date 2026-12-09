@@ -1,9 +1,9 @@
 django~=5.2
+djangorestframework~=3.16.0
 gunicorn
 psycopg2-binary
 python-dotenv
 whitenoise
 Authlib==1.8.0
 requests==2.34.2
-
-djangorestframework==3.18.3
+django-cors-headers

@@ -33,12 +33,14 @@ class GoogleAccountLinkTests(TestCase):
     assert_storage_unavailable = oidc.GoogleOIDCTests.assert_storage_unavailable
     assert_stored_sessions_unauthenticated = oidc.GoogleOIDCTests.assert_stored_sessions_unauthenticated
 
+    # KUIS: Uji Penautan Google - menyiapkan kunci RSA untuk membuat token tepercaya dan token palsu dalam pengujian.
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.signing_key = RSAKey.generate_key(2048, {"kid": "google-test-key"})
         cls.untrusted_key = RSAKey.generate_key(2048, {"kid": "google-test-key"})
 
+    # KUIS: Uji Penautan Google - membuat akun lama dengan password, status staff, dan preferensi profil yang harus dipertahankan.
     def legacy_user(self, complete=True, **changes):
         values = {
             "username": "legacy-member", "email": "MEMBER@example.com",
@@ -54,6 +56,7 @@ class GoogleAccountLinkTests(TestCase):
         )
         return user
 
+    # KUIS: Uji Penautan Google - menjalankan verifikasi Google sampai terbentuk tantangan tanpa sesi login atau identitas tertaut.
     def challenge(self, client=None, **query):
         client = client or self.client
         _, context = self.begin(client=client, **query)
@@ -64,16 +67,19 @@ class GoogleAccountLinkTests(TestCase):
         self.assertFalse(GoogleIdentity.objects.exists())
         return GoogleAccountLinkChallenge.objects.get(), dict(client.session[google_auth.LINK_SESSION_KEY])
 
+    # KUIS: Uji Penautan Google - mengirim username, password lama, dan persetujuan dengan variasi isian pengujian.
     def submit(self, client=None, **changes):
         data = {"username": "legacy-member", "password": self.password, "confirm": "on"}
         data.update(changes)
         return (client or self.client).post(reverse("accounts:google_link"), data)
 
+    # KUIS: Uji Penautan Google - memastikan respons belum membuka sesi pengguna atau menyimpan identitas Google.
     def assert_not_linked(self, response, client=None):
         self.assertIn(response.status_code, (200, 302))
         self.assertNotIn(SESSION_KEY, (client or self.client).session)
         self.assertFalse(GoogleIdentity.objects.exists())
 
+    # KUIS: Uji Penautan Google - meminta password lama, mengganti sesi, dan mempertahankan akun, peran, password, serta preferensi asli.
     def test_verified_google_callback_requires_old_password_before_preserving_original_account(self):
         user = self.legacy_user()
         group = Group.objects.create(name="legacy-role")
@@ -139,6 +145,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertNotIn(google_auth.PROFILE_REVIEW_KEY, self.client.session)
         self.assertEqual(self.client.get(reverse("core:landing")).status_code, 200)
 
+    # KUIS: Uji Penautan Google - mengarahkan akun lama berprofil belum lengkap ke onboarding sesudah berhasil ditautkan.
     def test_linked_legacy_user_without_complete_profile_goes_through_onboarding(self):
         user = self.legacy_user(complete=False)
         self.challenge(next=reverse("accounts:profile"))
@@ -149,6 +156,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertEqual(self.client.session[google_auth.PROFILE_REVIEW_KEY], user.pk)
         self.assertEqual(User.objects.count(), 1)
 
+    # KUIS: Uji Penautan Google - mencatat password salah tanpa menautkan akun dan menerima percobaan ulang dengan password benar.
     def test_wrong_password_is_recorded_without_linking_and_correct_retry_succeeds(self):
         user = self.legacy_user()
         proof, _ = self.challenge()
@@ -161,6 +169,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(self.submit(), reverse("accounts:complete_profile"), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji Form penautan Google - mewajibkan username, password, dan persetujuan sebelum menghitung percobaan password.
     def test_confirmation_and_password_are_required_before_a_password_attempt(self):
         self.legacy_user()
         proof, _ = self.challenge()
@@ -178,6 +187,7 @@ class GoogleAccountLinkTests(TestCase):
                 self.assertEqual(proof.failed_attempts, 0)
         self.assertRedirects(self.submit(), reverse("accounts:complete_profile"), fetch_redirect_response=False)
 
+    # KUIS: Uji Penautan Google - menerima username akun yang diverifikasi dan menolak username lain maupun email sebagai penggantinya.
     def test_link_requires_the_verified_legacy_username_and_cannot_switch_accounts(self):
         user = self.legacy_user()
         other = User.objects.create_user(username="other-member", email="other@example.com", password=self.password)
@@ -191,6 +201,7 @@ class GoogleAccountLinkTests(TestCase):
         proof.refresh_from_db()
         self.assertIsNotNone(proof.consumed_at)
 
+    # KUIS: Uji Penautan Google - menolak GET dan POST tanpa bukti Google sehingga halaman tidak menjadi jalur login password biasa.
     def test_get_and_post_without_verified_google_proof_do_not_offer_password_login(self):
         self.legacy_user()
         for method in (self.client.get, self.client.post):
@@ -199,6 +210,7 @@ class GoogleAccountLinkTests(TestCase):
             self.assert_not_linked(response)
         self.assertFalse(GoogleAccountLinkChallenge.objects.exists())
 
+    # KUIS: Uji Penautan Google - menolak tantangan yang masa berlakunya sudah habis tanpa menautkan akun.
     def test_expired_google_proof_cannot_link(self):
         self.legacy_user()
         proof, _ = self.challenge()
@@ -206,6 +218,7 @@ class GoogleAccountLinkTests(TestCase):
         proof.save(update_fields=["expires_at"])
         self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Bukti penautan Google - menolak bukti yang disalin ke browser lain dan tetap mengizinkan pemilik sesi melanjutkan.
     def test_stolen_opaque_proof_in_another_browser_cannot_link_or_revoke_its_owner(self):
         user = self.legacy_user()
         proof, session_data = self.challenge()
@@ -220,6 +233,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(self.submit(), reverse("accounts:complete_profile"), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji Bukti penautan Google - menolak nilai sesi kosong, bentuk keliru, atau kunci tantangan palsu.
     def test_malformed_or_tampered_session_proof_is_rejected(self):
         self.legacy_user()
         for value in (None, "forged", {}, {"key": "forged", "next": "/"}, {"key": 1}):
@@ -231,6 +245,7 @@ class GoogleAccountLinkTests(TestCase):
                 session.save()
                 self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Bukti penautan Google - mengabaikan manipulasi ID pengguna, email, subject, kunci, dan tujuan dalam POST.
     def test_posted_user_email_subject_and_destination_cannot_change_verified_proof(self):
         user = self.legacy_user()
         other = User.objects.create_user(username="unrelated", email="other@example.com", password=self.password)
@@ -246,6 +261,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertEqual(identity.email, "member@example.com")
         self.assertEqual(identity.subject, "google-subject-123")
 
+    # KUIS: Uji Redirect penautan Google - memeriksa ulang tujuan sesi yang diubah ke URL eksternal dan mengarahkan ke Home.
     def test_session_destination_is_rechecked_before_link_success(self):
         self.legacy_user()
         self.challenge(next=reverse("accounts:profile"))
@@ -258,6 +274,7 @@ class GoogleAccountLinkTests(TestCase):
             reverse("core:landing"), fetch_redirect_response=False,
         )
 
+    # KUIS: Uji Redirect penautan Google - mencegah kembali ke halaman penautan setelah login agar tidak terjadi putaran autentikasi.
     def test_link_page_is_not_a_permitted_post_login_destination(self):
         self.legacy_user()
         self.challenge(next=reverse("accounts:google_link"))
@@ -267,6 +284,7 @@ class GoogleAccountLinkTests(TestCase):
             reverse("core:landing"), fetch_redirect_response=False,
         )
 
+    # KUIS: Uji Bukti penautan Google - menolak penggunaan ulang tantangan yang sudah dipakai meskipun sesi browser lama dipulihkan.
     def test_consumed_proof_replay_cannot_authenticate_restored_browser_snapshot(self):
         user = self.legacy_user()
         proof, _ = self.challenge()
@@ -287,6 +305,7 @@ class GoogleAccountLinkTests(TestCase):
         proof.refresh_from_db()
         self.assertIsNotNone(proof.consumed_at)
 
+    # KUIS: Uji Penautan Google - membatalkan proses bila email akun berubah setelah bukti Google diterbitkan.
     def test_email_change_after_google_verification_prevents_linking(self):
         user = self.legacy_user()
         self.challenge()
@@ -294,6 +313,7 @@ class GoogleAccountLinkTests(TestCase):
         user.save(update_fields=["email"])
         self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Penautan Google - membatalkan proses bila akun dinonaktifkan setelah verifikasi Google.
     def test_deactivation_after_google_verification_prevents_linking(self):
         user = self.legacy_user()
         self.challenge()
@@ -301,12 +321,14 @@ class GoogleAccountLinkTests(TestCase):
         user.save(update_fields=["is_active"])
         self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Penautan Google - menolak bila muncul akun lain dengan email sama sesudah verifikasi Google.
     def test_duplicate_email_added_after_google_verification_prevents_linking(self):
         self.legacy_user()
         self.challenge()
         User.objects.create_user(username="same-email", email="member@EXAMPLE.COM", password="another")
         self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Penautan Google - menolak akun yang password-nya dibuat tidak dapat dipakai sesudah verifikasi Google.
     def test_password_disabled_after_google_verification_prevents_linking(self):
         user = self.legacy_user()
         self.challenge()
@@ -314,6 +336,7 @@ class GoogleAccountLinkTests(TestCase):
         user.save(update_fields=["password"])
         self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Penautan Google - membaca password terbaru dari database, menolak password lama, lalu menerima password pengganti.
     def test_changed_password_is_rechecked_from_database_before_linking(self):
         user = self.legacy_user()
         self.challenge()
@@ -324,6 +347,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(response, reverse("accounts:complete_profile"), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji Penautan Google - mempertahankan identitas lain yang lebih dulu ditautkan selama tantangan masih menunggu.
     def test_user_linked_to_another_google_identity_while_proof_pending_is_not_replaced(self):
         user = self.legacy_user()
         self.challenge()
@@ -335,6 +359,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertEqual(identity.subject, "other-google")
         self.assertEqual(identity.email, "other@example.com")
 
+    # KUIS: Uji Penautan Google - menolak subject yang telah diambil pengguna lain tanpa beralih ke akun pengguna tersebut.
     def test_google_subject_taken_by_another_user_while_proof_pending_does_not_switch_accounts(self):
         self.legacy_user()
         self.challenge()
@@ -346,6 +371,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertEqual(GoogleIdentity.objects.count(), 1)
         self.assertEqual(GoogleIdentity.objects.get().user_id, other.pk)
 
+    # KUIS: Uji Callback penautan Google - tidak membuat tantangan untuk akun nonaktif, tanpa password, atau email ganda.
     def test_callback_does_not_offer_link_for_inactive_unusable_or_ambiguous_legacy_accounts(self):
         user = self.legacy_user()
         for case in ("inactive", "unusable", "ambiguous"):
@@ -366,6 +392,7 @@ class GoogleAccountLinkTests(TestCase):
                 self.assertNotIn(google_auth.LINK_SESSION_KEY, self.client.session)
                 self.assertFalse(GoogleAccountLinkChallenge.objects.exists())
 
+    # KUIS: Uji Pembatasan penautan Google - mempertahankan blokir lima kegagalan lintas browser sampai jendela 15 menit lewat.
     def test_five_failed_passwords_remain_blocked_across_fresh_google_sessions_and_browsers(self):
         self.legacy_user()
         original_pk = None
@@ -394,6 +421,7 @@ class GoogleAccountLinkTests(TestCase):
         proof.refresh_from_db()
         self.assertIsNotNone(proof.consumed_at)
 
+    # KUIS: Uji Pembatasan penautan Google - mengizinkan password benar setelah jendela lima kegagalan melewati 15 menit.
     def test_password_attempt_window_resets_after_fifteen_minutes(self):
         user = self.legacy_user()
         proof, _ = self.challenge()
@@ -403,6 +431,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(self.submit(), reverse("accounts:complete_profile"), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji Pembatalan penautan Google - menghabiskan tantangan dan menghapus bukti sesi sehingga perlu verifikasi baru.
     def test_cancel_revokes_proof_and_requires_new_google_verification(self):
         self.legacy_user()
         proof, _ = self.challenge()
@@ -413,6 +442,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertIsNotNone(proof.consumed_at)
         self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Penautan Google - mencabut tantangan tertunda ketika pengguna memulai login Google baru.
     def test_new_google_start_revokes_pending_link_proof(self):
         self.legacy_user()
         proof, _ = self.challenge()
@@ -422,6 +452,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertIsNotNone(proof.consumed_at)
         self.assert_not_linked(self.submit())
 
+    # KUIS: Uji Bukti penautan Google - mengganti kunci tantangan baru sehingga browser lama ditolak tanpa mencabut bukti terbaru.
     def test_new_verified_challenge_invalidates_prior_browser_proof(self):
         user = self.legacy_user()
         _, prior_data = self.challenge()
@@ -435,6 +466,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(self.submit(), reverse("accounts:complete_profile"), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji CSRF penautan Google - menolak submit dan pembatalan tanpa token lalu menerima form bertoken valid.
     def test_account_link_form_and_cancel_require_csrf(self):
         user = self.legacy_user()
         client = Client(enforce_csrf_checks=True)
@@ -450,6 +482,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(response, reverse("accounts:complete_profile"), fetch_redirect_response=False)
         self.assertEqual(client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji Penautan Google - membatalkan konsumsi tantangan saat penyimpanan identitas gagal sehingga verifikasi ulang dapat dicoba.
     def test_identity_write_failure_rolls_back_consumption_for_a_safe_retry(self):
         user = self.legacy_user()
         proof, _ = self.challenge()
@@ -463,12 +496,14 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(self.submit(), reverse("accounts:complete_profile"), fetch_redirect_response=False)
         self.assertEqual(GoogleIdentity.objects.get().user_id, user.pk)
 
+    # KUIS: Uji Sesi penautan Google - menjaga identitas yang sudah tertaut tetapi menolak sukses login saat penyimpanan sesi gagal.
     def test_session_store_failure_preserves_valid_link_without_authenticated_success(self):
         user = self.legacy_user()
         proof, _ = self.challenge()
         original_save = SessionStore.save
         failed = False
 
+        # KUIS: Uji Sesi penautan Google - memicu satu galat database ketika sesi yang akan disimpan memuat identitas pengguna.
         def fail_authenticated_save(store, *args, **kwargs):
             nonlocal failed
             if SESSION_KEY in store and not failed:
@@ -490,6 +525,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertRedirects(response, reverse("accounts:credentials"), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
 
+    # KUIS: Uji Mode Google saja - tetap menolak endpoint login dan registrasi password biasa setelah akun lama berhasil ditautkan.
     def test_normal_password_endpoints_remain_blocked_for_a_linked_legacy_account(self):
         self.legacy_user()
         self.challenge()
@@ -505,6 +541,7 @@ class GoogleAccountLinkTests(TestCase):
         self.assertEqual(User.objects.count(), 1)
         self.assertEqual(GoogleIdentity.objects.count(), 1)
 
+    # KUIS: Uji Penautan Google - mengizinkan akun lama terverifikasi ditautkan walaupun pendaftaran pengguna baru dimatikan.
     @override_settings(GOOGLE_ALLOW_REGISTRATION=False)
     def test_disabled_registration_still_allows_verified_link_to_existing_legacy_account(self):
         user = self.legacy_user()

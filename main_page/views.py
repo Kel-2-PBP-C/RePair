@@ -1,13 +1,15 @@
+from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 from barter_details.models import Barter
 
 
+@login_required
 @require_GET
 def show_main(request):
-    items = Barter.objects.all()
+    items = Barter.objects.filter(status=Barter.StatusChoices.AVAILABLE).exclude(owner=request.user)
 
-    # Mengambil input pencarian dan filter
+    # Mengambil input pencarian dan filter dari user
     search = request.GET.get('search', '').strip()
     kondisi = request.GET.get('kondisi', '')
 
@@ -15,8 +17,7 @@ def show_main(request):
     if search:
         items = items.filter(title__icontains=search)
 
-    # Filter berdasarkan kategori kondisi barang
-    if kondisi in ['NEW', 'GOOD', 'REPAIR']:
+    if kondisi in Barter.ConditionChoices.values:
         items = items.filter(condition=kondisi)
 
     context = {

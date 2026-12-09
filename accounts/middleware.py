@@ -5,6 +5,7 @@ from .models import GoogleIdentity, Profile
 from . import google_auth
 
 
+# KUIS: Lengkapi Profil - Memeriksa status onboarding atau kelengkapan profil lama untuk menentukan kebutuhan pengisian.
 def google_profile_complete(user):
     profile = Profile.objects.filter(user=user).first()
     return bool(
@@ -17,11 +18,14 @@ def google_profile_complete(user):
 
 
 class GoogleProfileCompletionMiddleware:
+    # KUIS: Middleware Akun - Menyimpan handler berikutnya dalam rantai pemrosesan request Django.
     def __init__(self, get_response):
         self.get_response = get_response
 
+    # KUIS: Middleware Akun - Mengarahkan akun Google ke kredensial atau Lengkapi Profil sambil tetap mengizinkan halaman pengecualian.
     def __call__(self, request):
-        if request.user.is_authenticated and not request.path.startswith('/admin/'):
+        # API dipakai aplikasi mobile; pengalihan ke halaman HTML web tidak berlaku di sana.
+        if request.user.is_authenticated and not request.path.startswith(('/admin/', '/api/')):
             try:
                 view_name = resolve(request.path_info).view_name
             except Resolver404:

@@ -21,9 +21,15 @@
 
     <select name="kondisi">
         <option value="">Semua Kondisi</option>
-        <option value="NEW" {% if kondisi == 'NEW' %}selected{% endif %}>Baru</option>
-        <option value="GOOD" {% if kondisi == 'GOOD' %}selected{% endif %}>Bekas - Layak Pakai</option>
-        <option value="REPAIR" {% if kondisi == 'REPAIR' %}selected{% endif %}>Butuh Perbaikan</option>
+        <option value="NEW" {% if kondisi == 'NEW' %}selected{% endif %}>
+            Baru
+        </option>
+        <option value="GOOD" {% if kondisi == 'GOOD' %}selected{% endif %}>
+            Bekas - Layak Pakai
+        </option>
+        <option value="REPAIR" {% if kondisi == 'REPAIR' %}selected{% endif %}>
+            Butuh Perbaikan
+        </option>
     </select>
 
     <button type="submit">Cari</button>
@@ -31,69 +37,31 @@
 </div>
 
 <div class="rekomendasi-header">
-    <h2>Rekomendasi Untuk Kamu</h2>
-
-    <a href="{% url 'add_items:create' %}" class="post-barang-link">
+    <div>
+        <h2>Rekomendasi Untuk Kamu</h2>
+        <span>Telusuri barang-barang untuk ditukar.</span>
+    </div>
+    
+    <a href="{% url 'profile_post:show_posts' %}?create=1" class="post-barang-link">
         + Post Barang
     </a>
 </div>
 
 <div class="barang-container">
     {% for item in items %}
-    <div class="barang-card">
-
-        <!-- Foto barang -->
-        <a href="{% url 'barter_details:barter_detail' item.pk %}"
-           class="barang-image">
-            <img src="{{ item.thumbnail }}" alt="{{ item.title }}">
-        </a>
-
-        <!-- Informasi barang -->
-        <div class="barang-info">
-
-            <a href="{% url 'barter_details:barter_detail' item.pk %}"
-               class="barang-title">
+        <div class="barang-card">
+            <a href="{% url 'barter_details:barter_detail' item.pk %}" class="barang-link">
+                <img src="{{ item.thumbnail }}" alt="{{ item.title }}" width="200">
                 <h3>{{ item.title }}</h3>
             </a>
 
-            <div class="barang-details">
-                <p>📅 <span>{{ item.item_year }}</span></p>
-                <p>🔄 <span>{{ item.item_replacement|default:"Belum ditentukan" }}</span></p>
-                <p>📍 <span>{{ item.item_location }}</span></p>
-                <p>📊 <span>{{ item.condition_percentage }}%</span></p>
-            </div>
+            <p>Kondisi: {{ item.get_condition_display }}</p>
 
-            <!-- Tombol aksi -->
-            <div class="barang-actions">
-
-                {% if user.is_authenticated and item.owner_id == user.id %}
-                <a href="{% url 'add_items:edit' item.pk %}"
-                   class="btn-edit">
-                    ✏️ Edit Barang
-                </a>
-
-                <form class="delete-barang-form"
-                      action="{% url 'add_items:delete' item.pk %}"
-                      method="POST">
-                    {% csrf_token %}
-                    <button type="submit" class="btn-delete">
-                        🗑️ Hapus Barang
-                    </button>
-                </form>
-                {% endif %}
-
-                <form method="POST"
-                      action="{% url 'keranjang:tambah_keranjang' item.pk %}">
-                    {% csrf_token %}
-                    <button type="submit" class="btn-cart">
-                        🛒 + Add to Cart
-                    </button>
-                </form>
-
-            </div>
+            <form method="POST" action="{% url 'keranjang:tambah_keranjang' item.pk %}">
+                {% csrf_token %}
+                <button type="submit">Tambah ke Keranjang</button>
+            </form>
         </div>
-    </div>
-
     {% empty %}
         {% if search or kondisi %}
             <p>Barang yang kamu cari tidak ditemukan.</p>
@@ -102,45 +70,5 @@
         {% endif %}
     {% endfor %}
 </div>
-
-{% endblock %}
-
-{% block extra_js %}
-
-<script>
-
-document.querySelectorAll('.delete-barang-form').forEach(form => {
-    form.addEventListener('submit', async function(event) {
-        event.preventDefault();
-
-        if (!confirm('Yakin mau hapus barang ini?')) {
-            return;
-        }
-
-        const button = form.querySelector('button');
-        button.disabled = true;
-
-        try {
-            const response = await fetch(form.action, {
-                method: 'POST',
-                body: new FormData(form),
-                credentials: 'same-origin'
-            });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.message || 'Gagal menghapus barang.');
-            }
-
-            form.closest('.barang-card').remove();
-            alert('Barang berhasil dihapus!');
-        } catch (error) {
-            alert(error.message);
-            button.disabled = false;
-        }
-    });
-});
-</script>
 
 {% endblock %}

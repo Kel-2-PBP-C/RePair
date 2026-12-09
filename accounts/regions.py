@@ -30,6 +30,7 @@ class RegionServiceError(Exception):
 RegionServiceUnavailable = RegionServiceError
 
 
+# KUIS: API Wilayah - Membaca dan memvalidasi keberadaan API key BogorTech sebelum request jaringan.
 def _api_key():
     configured_key = getattr(settings, "BOGORTECH_API_KEY", "")
     key = configured_key.strip() if isinstance(configured_key, str) else ""
@@ -38,6 +39,7 @@ def _api_key():
     return key
 
 
+# KUIS: API Wilayah - Mengirim request HTTPS dengan timeout lalu memeriksa status, ukuran, dan struktur respons BogorTech.
 def _request_records(path, *, params=None):
     key = _api_key()
     tls_options = {}
@@ -67,6 +69,7 @@ def _request_records(path, *, params=None):
     return payload["data"]
 
 
+# KUIS: API Wilayah - Memeriksa format kode dan nama wilayah serta menormalkan spasi nama.
 def _record(record, code_pattern):
     if not isinstance(record, dict):
         return None
@@ -81,6 +84,7 @@ def _record(record, code_pattern):
     return {"code": code, "name": name}
 
 
+# KUIS: API Wilayah - Mengambil peta provinsi dari cache atau API lalu menyimpannya dalam cache.
 def _provinces():
     key = f"{_CACHE_PREFIX}provinces"
     provinces = cache.get(key)
@@ -97,6 +101,7 @@ def _provinces():
     return provinces
 
 
+# KUIS: API Wilayah - Menggabungkan kota atau kabupaten dengan provinsi menjadi kode dan label wilayah yang valid.
 def _canonical_region(record, provinces):
     region = _record(record, REGION_CODE_RE)
     if not region:
@@ -116,6 +121,7 @@ def _canonical_region(record, provinces):
     }
 
 
+# KUIS: API Wilayah - Mencari hasil BogorTech, menghapus duplikasi kode, dan menyimpan hasil pencarian dalam cache.
 def _search_provider(query, provinces):
     digest = hashlib.sha256(query.casefold().encode("utf-8")).hexdigest()
     key = f"{_CACHE_PREFIX}search:{digest}"
@@ -131,6 +137,7 @@ def _search_provider(query, provinces):
     return regions
 
 
+# KUIS: API Wilayah - Menjalankan pencarian kota atau kabupaten, menggabungkan hasil, mengurutkan, dan membatasi jumlahnya.
 def search_regions(query="", limit=30):
     """Prefix kota/kabupaten menghindari batas hasil pencarian global yang juga mencakup desa."""
     if not isinstance(query, str):
@@ -165,10 +172,12 @@ def search_regions(query="", limit=30):
                 search.cancel()
             raise
     if query:
+        # KUIS: API Wilayah - Mengurutkan hasil pencarian menurut label tanpa membedakan kapital.
         regions = sorted(by_code.values(), key=lambda region: region["label"].casefold())
     else:
         regions = sorted(
             by_code.values(),
+            # KUIS: API Wilayah - Mendahulukan kota pada daftar awal, lalu mengurutkan label secara alfabetis.
             key=lambda region: (
                 not region["name"].casefold().startswith("kota "),
                 region["label"].casefold(),
@@ -177,6 +186,7 @@ def search_regions(query="", limit=30):
     return regions[:limit]
 
 
+# KUIS: API Wilayah - Memverifikasi satu kode kota atau kabupaten memakai direktori provinsi dari cache atau API.
 def lookup_region(code):
     if not isinstance(code, str) or not REGION_CODE_RE.fullmatch(code):
         return None

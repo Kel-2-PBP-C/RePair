@@ -22,7 +22,8 @@ dev_middleware.py
 .uv-cache/
 staticfiles/
 .test-artifacts/
-/docs/
+/docs/*
+!/docs/PANDUAN_FILE_DAN_KEYWORD.md
 node_modules/
 
 # Linked worktrees are separate checkouts, never application files
@@ -39,3 +40,11 @@ node_modules/
 *.key
 *.p12
 *.pfx
+
+# Test reports and dependencies left by other branches
+.coverage
+.coverage.*
+coverage.xml
+coverage.json
+htmlcov/
+node_modules/

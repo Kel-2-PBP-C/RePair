@@ -2,6 +2,7 @@ from django.conf import settings
 from django.urls import NoReverseMatch, reverse
 
 
+# KUIS: Navbar - Mencari URL pertama yang terdaftar dari beberapa nama route opsional.
 def _optional_url(*names):
     for name in names:
         if not name:
@@ -13,6 +14,7 @@ def _optional_url(*names):
     return None
 
 
+# KUIS: Navbar - Menentukan menu aktif dari path yang sama atau subpath dengan batas segmen.
 def _is_active(request, url):
     return bool(url) and (
         request.path == url
@@ -20,20 +22,14 @@ def _is_active(request, url):
     )
 
 
+# KUIS: Navbar - Menyediakan URL, ikon, dan status aktif Home, Cart, Posts, dan Settings sesuai sesi pengguna.
 def navigation(request):
     home_url = _optional_url("core:landing")
     cart_url = _optional_url(
         getattr(settings, "NAVBAR_CART_URL_NAME", None),
         "keranjang",
-        "keranjang:show_keranjang",
+        "keranjang:keranjang",
         "cart:index",
-    )
-    forum_url = _optional_url(
-        getattr(settings, "NAVBAR_FORUM_URL_NAME", None),
-        "forum:show_forum",
-        "forum:index",
-        "forum:forum_list",
-        "forum:home",
     )
     posts_url = _optional_url(
         getattr(settings, "NAVBAR_POSTS_URL_NAME", None),
@@ -60,8 +56,6 @@ def navigation(request):
                  "active": _is_active(request, home_url), "icon": "img/home_filled.png"},
                 {"key": "cart", "label": "Cart", "url": cart_url,
                  "active": _is_active(request, cart_url), "icon": "img/shopping_cart.png"},
-                {"key": "forum", "label": "Forum", "url": forum_url,
-                 "active": _is_active(request, forum_url), "icon": "img/chat_bubble_outline.png"},
                 {"key": "posts", "label": "Posts", "url": posts_url,
                  "active": _is_active(request, posts_url), "icon": "img/insert_photo.png"},
                 {"key": "settings", "label": "Settings", "url": settings_url,
