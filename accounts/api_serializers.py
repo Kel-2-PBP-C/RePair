@@ -1,13 +1,14 @@
 import re
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.password_validation import password_validators_help_texts, validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
 
 from .forms import LoginForm
 from .models import Profile
+from .utils import profile_initials
 
 User = get_user_model()
 username_model_field = User._meta.get_field(User.USERNAME_FIELD)
@@ -153,3 +154,48 @@ class ProfileSerializer(serializers.ModelSerializer):
             profile.onboarding_completed = True
         profile.save()
         return profile
+
+
+class SettingsSerializer(serializers.ModelSerializer):
+    """Semua yang ditampilkan halaman Profil & Pengaturan web (accounts/profile_settings.html)."""
+
+    username = serializers.CharField(source="user.username")
+    email = serializers.EmailField(source="user.email")
+    full_name = serializers.CharField(source="user.get_full_name")
+    initials = serializers.SerializerMethodField()
+    is_google_account = serializers.SerializerMethodField()
+    can_change_password = serializers.BooleanField(source="user.has_usable_password")
+    delete_requires_google = serializers.SerializerMethodField()
+    items_exchanged = serializers.SerializerMethodField()
+    reputation_percent = serializers.SerializerMethodField()
+    password_help = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Profile
+        fields = (
+            "username", "email", "full_name", "initials", "domicile", "domicile_code", "birth_date",
+            "social_contact", "preferred_categories", "email_notifications", "profile_visibility", "language",
+            "is_google_account", "can_change_password", "delete_requires_google",
+            "items_exchanged", "reputation_percent", "password_help",
+        )
+        read_only_fields = fields
+
+    def get_initials(self, profile):
+        return profile_initials(profile.user)
+
+    def get_is_google_account(self, profile):
+        return hasattr(profile.user, "google_identity")
+
+    def get_delete_requires_google(self, profile):
+        # Sama dengan DeactivateAccountForm: akun Google tanpa password memverifikasi ulang lewat Google.
+        return self.get_is_google_account(profile) and not profile.user.has_usable_password()
+
+    def get_items_exchanged(self, profile):
+        # Statistik pertukaran belum tersedia, jadi web menampilkan "Belum ada data".
+        return None
+
+    def get_reputation_percent(self, profile):
+        return None
+
+    def get_password_help(self, profile):
+        return [str(text) for text in password_validators_help_texts()]
