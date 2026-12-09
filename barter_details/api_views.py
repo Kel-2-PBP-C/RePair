@@ -15,7 +15,7 @@ from barter_details.barter_serializer import BarterSerializer, owner_data
 from django.core.exceptions import ValidationError
 from keranjang.models import CartItem
 
-AUTH_CLASSES = [SessionAuthentication, TokenAuthentication]
+AUTH_CLASSES = [TokenAuthentication, SessionAuthentication]
 
 def _visible_bids(user):
     """Bid yang boleh dilihat user: bid miliknya, atau bid masuk ke barangnya."""
@@ -151,7 +151,7 @@ def barter_detail_api(request, pk):
     })
 
 @api_view(["POST"])
-@authentication_classes(AUTH_CLASSES)
+@authentication_classes([TokenAuthentication])
 @permission_classes([IsAuthenticated])
 def cart_add(request):
     try:
