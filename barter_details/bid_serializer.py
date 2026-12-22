@@ -1,21 +1,68 @@
+from django.db import transaction
 from django.utils.html import strip_tags
 from rest_framework import serializers
 from barter_details.models import Barter, Bid
+from profile_post.models import BarterOffer
+from profile_post.views import _get_user_contact
+
 
 def _clean_text(value):
     return strip_tags(value).strip()
 
+
+def offer_fields_from_bid(bid):
+    return {
+        "offered_item_title": bid.replacement_item,
+        "offered_item_description": bid.replacement_description,
+        "offered_item_thumbnail": bid.replacement_thumbnail,
+        "offered_item_location": bid.replacement_location,
+        "offered_item_location_code": bid.replacement_location_code,
+        "offered_item_category": bid.replacement_category,
+        "offered_item_condition": bid.condition,
+    }
+
+
+def create_offer_from_bid(bid):
+    return BarterOffer.objects.create(
+        post=bid.target,
+        offerer=bid.bidder,
+        offerer_contact=_get_user_contact(bid.bidder)[:100],
+        **offer_fields_from_bid(bid),
+    )
+
+
+def find_matching_offer(bid, *, title=None, description=None, fallback=False):
+    offers = BarterOffer.objects.filter(post=bid.target, offerer=bid.bidder)
+    exact = offers.filter(
+        offered_item_title=bid.replacement_item if title is None else title,
+        offered_item_description=(
+            bid.replacement_description if description is None else description
+        ),
+    ).order_by("-created_at", "-pk").first()
+    if exact is not None or not fallback:
+        return exact
+    return offers.order_by("-created_at", "-pk").first()
+
+
 class BidSerializer(serializers.ModelSerializer):
+    bidder_username = serializers.CharField(source="bidder.username", read_only=True)
+    bidder_contact = serializers.SerializerMethodField()
+
     class Meta:
         model = Bid
         fields = [
-            "id", "target", "bidder",
+            "id", "target", "bidder", "bidder_username", "bidder_contact",
             "replacement_type", "replacement_item", "replacement_description",
             "replacement_thumbnail", "replacement_location", "replacement_location_code",
             "replacement_category", "item_year", "condition", "condition_percentage",
             "status", "created_at",
         ]
-        read_only_fields = ["id", "bidder", "status", "created_at"]
+        read_only_fields = [
+            "id", "bidder", "bidder_username", "bidder_contact", "status", "created_at",
+        ]
+
+    def get_bidder_contact(self, obj):
+        return _get_user_contact(obj.bidder)
 
     def validate_target(self, value):
         if self.instance and value != self.instance.target:
@@ -83,7 +130,28 @@ class BidSerializer(serializers.ModelSerializer):
 
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
         validated_data["bidder"] = self.context["request"].user
-        return super().create(validated_data)
+        bid = super().create(validated_data)
+        create_offer_from_bid(bid)
+        if not bid.target.is_profile_post:
+            bid.target.is_profile_post = True
+            bid.target.save(update_fields=["is_profile_post", "updated_at"])
+        return bid
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        old_title = instance.replacement_item
+        old_description = instance.replacement_description
+        bid = super().update(instance, validated_data)
+        matching_offer = find_matching_offer(
+            bid, title=old_title, description=old_description,
+        )
+        if matching_offer is not None:
+            fields = offer_fields_from_bid(bid)
+            for field, value in fields.items():
+                setattr(matching_offer, field, value)
+            matching_offer.save(update_fields=list(fields.keys()))
+        return bid
     

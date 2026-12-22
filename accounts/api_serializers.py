@@ -33,7 +33,7 @@ class RegisterSerializer(serializers.Serializer):
         max_length=username_model_field.max_length,
         validators=username_model_field.validators,
     )
-    email = serializers.EmailField(max_length=254)
+    email = serializers.EmailField(max_length=254, required=False, allow_blank=True, default="")
     password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate_username(self, value):
@@ -44,13 +44,17 @@ class RegisterSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         email = value.strip().lower()
+        if not email:
+            return ""
         if User.objects.filter(email__iexact=email).exists():
             raise serializers.ValidationError("Email ini sudah digunakan oleh akun lain.")
         return email
 
     def validate(self, attrs):
+        email = attrs.get("email", "").strip().lower()
+        attrs["email"] = email
         # Validator password sama dengan form web, termasuk kemiripan dengan username/email.
-        candidate = User(username=attrs["username"], email=attrs["email"])
+        candidate = User(username=attrs["username"], email=email)
         try:
             validate_password(attrs["password"], user=candidate)
         except DjangoValidationError as error:
