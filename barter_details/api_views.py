@@ -17,6 +17,7 @@ from barter_details.models import Barter, Bid
 from rest_framework.permissions import AllowAny
 from barter_details.barter_serializer import BarterSerializer, owner_data
 from django.core.exceptions import ValidationError
+from keranjang.api_views import cart_list_response
 from keranjang.models import CartItem
 
 AUTH_CLASSES = [TokenAuthentication, SessionAuthentication]
@@ -172,12 +173,16 @@ def barter_detail_api(request, pk):
         "other_items": BarterSerializer(other_items, many=True, context=context).data,
     })
 
-@api_view(["POST"])
-@authentication_classes([TokenAuthentication])
+@api_view(["GET", "POST"])
+@authentication_classes(AUTH_CLASSES)
 @permission_classes([IsAuthenticated])
 def cart_add(request):
+    if request.method == "GET":
+        return cart_list_response(request)
+
+    barter_id = request.data.get("barter") or request.data.get("barter_id")
     try:
-        barter = Barter.objects.filter(pk=request.data.get("barter")).first()
+        barter = Barter.objects.filter(pk=barter_id).first()
     except (ValueError, ValidationError):
         barter = None
     if barter is None:
@@ -187,8 +192,13 @@ def cart_add(request):
     if barter.status != Barter.StatusChoices.AVAILABLE:
         return Response({"detail": "Barang ini sudah tidak tersedia."}, status=status.HTTP_409_CONFLICT)
 
-    _, created = CartItem.objects.get_or_create(user=request.user, barter=barter)
+    cart_item, created = CartItem.objects.get_or_create(user=request.user, barter=barter)
     return Response(
-        {"detail": "Ditambahkan ke keranjang." if created else "Sudah ada di keranjang."},
+        {
+            "detail": "Ditambahkan ke keranjang." if created else "Sudah ada di keranjang.",
+            "id": cart_item.id,
+            "barter_id": str(barter.id),
+            "is_favorite": cart_item.is_favorite,
+        },
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
     )
