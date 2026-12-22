@@ -392,13 +392,34 @@ class CartActionTests(TestCase):
         self.assertEqual(delete_response.status_code, 302)
         self.assertFalse(CartItem.objects.filter(pk=cart_item.pk).exists())
 
-    def test_cart_displays_the_numeric_condition_percentage(self):
+    def test_cart_displays_condition_label_without_percentage(self):
         CartItem.objects.create(user=self.user, barter=self.barter)
 
         response = self.client.get(reverse('keranjang:keranjang'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, '(80%)')
+        self.assertContains(response, 'Bekas - Layak Pakai')
+        self.assertNotContains(response, '(80%)')
+
+    def test_available_cart_item_shows_sudah_diajukan_only_with_pending_offer(self):
+        CartItem.objects.create(user=self.user, barter=self.barter)
+
+        no_offer_res = self.client.get(reverse('keranjang:keranjang'))
+        self.assertNotContains(no_offer_res, 'Sudah Diajukan')
+        self.assertContains(no_offer_res, 'Ajukan Penawaran')
+
+        BarterOffer.objects.create(
+            post=self.barter,
+            offerer=self.user,
+            offered_item_title='Buku',
+            offered_item_description='Bagus',
+        )
+        pending_res = self.client.get(reverse('keranjang:keranjang'))
+        self.assertContains(pending_res, 'Sudah Diajukan')
+        self.assertContains(pending_res, 'Ubah Penawaran')
+
+        main_res = self.client.get(reverse('main_page:show_main'))
+        self.assertNotContains(main_res, 'Sudah Diajukan')
 
     def test_negotiating_cart_item_shows_profile_status_color_and_owner_contact(self):
         self.barter.is_profile_post = True

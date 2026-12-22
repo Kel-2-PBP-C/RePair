@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.crypto import get_random_string
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from accounts.models import Profile
@@ -383,3 +385,54 @@ class ProfilePostRestApiTests(TestCase):
             format='json',
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_selected_offerer_can_review_non_profile_post_barter_via_token_or_session(self):
+        barter = self.make_post(
+            is_profile_post=False,
+            status=Barter.StatusChoices.BARTERED,
+        )
+        BarterOffer.objects.create(
+            post=barter,
+            offerer=self.other_user,
+            offered_item_title='Offered item',
+            offered_item_description='An offer description',
+            is_selected=True,
+        )
+
+        token, _ = Token.objects.get_or_create(user=self.other_user)
+        token_client = APIClient()
+        token_client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+        token_res = token_client.post(
+            reverse('profile_post_api:posts-reviews', args=[barter.pk]),
+            {'rating': 5, 'comment': 'Via token auth'},
+            format='json',
+        )
+        self.assertEqual(token_res.status_code, 201)
+        self.assertEqual(token_res.data['role'], BarterReview.RoleChoices.OFFERER_TO_OWNER)
+        self.assertEqual(token_res.data['comment'], 'Via token auth')
+
+        second_barter = self.make_post(
+            is_profile_post=False,
+            status=Barter.StatusChoices.BARTERED,
+        )
+        BarterOffer.objects.create(
+            post=second_barter,
+            offerer=self.other_user,
+            offered_item_title='Offered item 2',
+            offered_item_description='An offer description 2',
+            is_selected=True,
+        )
+        session_client = APIClient(enforce_csrf_checks=True)
+        self.other_user.set_password('password')
+        self.other_user.save(update_fields=['password'])
+        self.assertTrue(session_client.login(username='other-user', password='password'))
+        csrf_token = get_random_string(32)
+        session_client.cookies['csrftoken'] = csrf_token
+        session_res = session_client.post(
+            reverse('profile_post_api:posts-reviews', args=[second_barter.pk]),
+            {'rating': 4, 'comment': 'Via session auth'},
+            format='json',
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(session_res.status_code, 201)
+        self.assertEqual(session_res.data['role'], BarterReview.RoleChoices.OFFERER_TO_OWNER)

@@ -16,8 +16,6 @@ PAYLOAD = {
     'thumbnail': 'https://placehold.co/600x400.png',
     'description': 'Kamera analog masih berfungsi',
     'condition': 'GOOD',
-    'condition_percentage': 75,
-    'item_year': 2015,
     'item_replacement': 'Lensa',
     'item_location': 'Depok',
 }
@@ -72,24 +70,25 @@ class BarterApiTests(APITestCase):
 
     def test_create_invalid_data_returns_400(self):
         client, csrf = self.login(self.owner)
-        data = {**PAYLOAD, 'condition_percentage': 150, 'item_year': 1800}
+        data = {**PAYLOAD, 'condition': 'INVALID_CHOICE'}
         response = client.post(self.list_url, data, format='json', HTTP_X_CSRFTOKEN=csrf)
         self.assertEqual(response.status_code, 400)
-        self.assertIn('condition_percentage', response.data)
-        self.assertIn('item_year', response.data)
+        self.assertIn('condition', response.data)
 
     def test_create_requires_same_fields_as_web_form(self):
         client, csrf = self.login(self.owner)
         data = {k: v for k, v in PAYLOAD.items()
-                if k not in ('thumbnail', 'item_year', 'condition_percentage')}
+                if k not in ('thumbnail', 'condition', 'item_location')}
         response = client.post(self.list_url, data, format='json', HTTP_X_CSRFTOKEN=csrf)
         self.assertEqual(response.status_code, 400)
-        for field in ('thumbnail', 'item_year', 'condition_percentage'):
+        for field in ('thumbnail', 'condition', 'item_location'):
             self.assertIn(field, response.data)
 
     def test_response_has_no_removed_fields(self):
         response = APIClient().get(self.list_url)
         self.assertNotIn('shipping_method', response.data[0])
+        self.assertNotIn('condition_percentage', response.data[0])
+        self.assertNotIn('item_year', response.data[0])
 
     def test_owner_can_patch_partially(self):
         client, csrf = self.login(self.owner)

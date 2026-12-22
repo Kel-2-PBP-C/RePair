@@ -1,13 +1,24 @@
 from django.db import transaction
 from django.utils.html import strip_tags
-from rest_framework import serializers
+from rest_framework import serializers, status
+from rest_framework.exceptions import APIException
+
 from barter_details.models import Barter, Bid
-from profile_post.models import BarterOffer
+from keranjang.models import CartItem
+from profile_post.models import BarterOffer, BarterReview
 from profile_post.views import _get_user_contact
 
 
 def _clean_text(value):
     return strip_tags(value).strip()
+
+
+class DuplicateBidError(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = (
+        "Kamu sudah mengajukan penawaran untuk barang ini. Gunakan Ubah Penawaran."
+    )
+    default_code = "duplicate_bid"
 
 
 def offer_fields_from_bid(bid):
@@ -22,6 +33,50 @@ def offer_fields_from_bid(bid):
     }
 
 
+def bid_fields_from_offer(offer):
+    condition = offer.offered_item_condition or ""
+    has_goods_details = any([
+        offer.offered_item_thumbnail,
+        offer.offered_item_location,
+        offer.offered_item_location_code,
+        offer.offered_item_category,
+        condition,
+    ])
+    if has_goods_details:
+        replacement_type = Bid.ReplacementType.GOODS
+        if condition not in Bid.ConditionChoices.values:
+            condition = Bid.ConditionChoices.GOOD
+    else:
+        replacement_type = Bid.ReplacementType.SERVICE
+        condition = ""
+    return {
+        "replacement_type": replacement_type,
+        "replacement_item": offer.offered_item_title,
+        "replacement_description": offer.offered_item_description,
+        "replacement_thumbnail": (
+            offer.offered_item_thumbnail
+            if replacement_type == Bid.ReplacementType.GOODS
+            else ""
+        ),
+        "replacement_location": (
+            offer.offered_item_location
+            if replacement_type == Bid.ReplacementType.GOODS
+            else ""
+        ),
+        "replacement_location_code": (
+            offer.offered_item_location_code
+            if replacement_type == Bid.ReplacementType.GOODS
+            else ""
+        ),
+        "replacement_category": (
+            offer.offered_item_category
+            if replacement_type == Bid.ReplacementType.GOODS
+            else ""
+        ),
+        "condition": condition,
+    }
+
+
 def create_offer_from_bid(bid):
     return BarterOffer.objects.create(
         post=bid.target,
@@ -29,6 +84,15 @@ def create_offer_from_bid(bid):
         offerer_contact=_get_user_contact(bid.bidder)[:100],
         **offer_fields_from_bid(bid),
     )
+
+
+def sync_offer_from_bid(bid, offer):
+    fields = offer_fields_from_bid(bid)
+    fields["offerer_contact"] = _get_user_contact(bid.bidder)[:100]
+    for field, value in fields.items():
+        setattr(offer, field, value)
+    offer.save(update_fields=list(fields.keys()))
+    return offer
 
 
 def find_matching_offer(bid, *, title=None, description=None, fallback=False):
@@ -44,6 +108,107 @@ def find_matching_offer(bid, *, title=None, description=None, fallback=False):
     return offers.order_by("-created_at", "-pk").first()
 
 
+def find_active_offer_pair(target, user):
+    if user is None or not user.is_authenticated:
+        return None, None
+    active_bid = (
+        Bid.objects.filter(target=target, bidder=user)
+        .exclude(status=Bid.Status.REJECTED)
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+    if active_bid is not None:
+        return active_bid, find_matching_offer(active_bid, fallback=True)
+    if Bid.objects.filter(target=target, bidder=user).exists():
+        return None, None
+    legacy_offer = (
+        BarterOffer.objects.filter(post=target, offerer=user)
+        .order_by("-is_selected", "-created_at", "-pk")
+        .first()
+    )
+    return None, legacy_offer
+
+
+def ensure_bid_for_offer(barter, offer):
+    bid = (
+        Bid.objects.filter(target=barter, bidder=offer.offerer)
+        .exclude(status=Bid.Status.REJECTED)
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+    if bid is not None:
+        return bid
+    status_value = (
+        Bid.Status.ACCEPTED
+        if offer.is_selected and barter.status == Barter.StatusChoices.BARTERED
+        else Bid.Status.PENDING
+    )
+    return Bid.objects.create(
+        target=barter,
+        bidder=offer.offerer,
+        status=status_value,
+        **bid_fields_from_offer(offer),
+    )
+
+
+def get_barter_viewer_state(barter, user):
+    is_authenticated = bool(user is not None and user.is_authenticated)
+    is_owner = is_authenticated and barter.owner_id == user.id
+    in_cart = False
+    selected_offer_obj = None
+    is_selected_offerer = False
+    active_bid = None
+    active_offer = None
+
+    if is_authenticated:
+        selected_offer_obj = (
+            BarterOffer.objects.filter(post=barter, is_selected=True)
+            .select_related("offerer", "offerer__profile")
+            .first()
+        )
+        if not is_owner:
+            in_cart = CartItem.objects.filter(user=user, barter=barter).exists()
+            is_selected_offerer = bool(
+                (selected_offer_obj is not None and selected_offer_obj.offerer_id == user.id)
+                or Bid.objects.filter(
+                    target=barter, bidder=user, status=Bid.Status.ACCEPTED,
+                ).exists()
+            )
+            active_bid, active_offer = find_active_offer_pair(barter, user)
+            if active_bid is None and active_offer is not None:
+                active_bid = ensure_bid_for_offer(barter, active_offer)
+
+    user_has_offered = bool(
+        is_authenticated
+        and not is_owner
+        and barter.status == Barter.StatusChoices.AVAILABLE
+        and active_bid is not None
+    )
+
+    owner_to_offerer_review = None
+    offerer_to_owner_review = None
+    if is_owner or (
+        is_selected_offerer and barter.status == Barter.StatusChoices.BARTERED
+    ):
+        for review in BarterReview.objects.filter(post=barter):
+            if review.role == BarterReview.RoleChoices.OWNER_TO_OFFERER:
+                owner_to_offerer_review = review
+            elif review.role == BarterReview.RoleChoices.OFFERER_TO_OWNER:
+                offerer_to_owner_review = review
+
+    return {
+        "is_owner": is_owner,
+        "in_cart": in_cart,
+        "user_has_offered": user_has_offered,
+        "is_selected_offerer": is_selected_offerer,
+        "active_bid": active_bid,
+        "active_offer": active_offer,
+        "selected_offer_obj": selected_offer_obj,
+        "owner_to_offerer_review": owner_to_offerer_review,
+        "offerer_to_owner_review": offerer_to_owner_review,
+    }
+
+
 class BidSerializer(serializers.ModelSerializer):
     bidder_username = serializers.CharField(source="bidder.username", read_only=True)
     bidder_contact = serializers.SerializerMethodField()
@@ -54,7 +219,7 @@ class BidSerializer(serializers.ModelSerializer):
             "id", "target", "bidder", "bidder_username", "bidder_contact",
             "replacement_type", "replacement_item", "replacement_description",
             "replacement_thumbnail", "replacement_location", "replacement_location_code",
-            "replacement_category", "item_year", "condition", "condition_percentage",
+            "replacement_category", "condition",
             "status", "created_at",
         ]
         read_only_fields = [
@@ -120,9 +285,7 @@ class BidSerializer(serializers.ModelSerializer):
         else:
             attrs.update({
                 "replacement_thumbnail": "",
-                "item_year": None,
                 "condition": "",
-                "condition_percentage": None,
                 "replacement_location": "",
                 "replacement_location_code": "",
                 "replacement_category": "",
@@ -132,12 +295,24 @@ class BidSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
-        validated_data["bidder"] = self.context["request"].user
+        bidder = self.context["request"].user
+        target = Barter.objects.select_for_update().get(pk=validated_data["target"].pk)
+        if target.status != Barter.StatusChoices.AVAILABLE:
+            raise serializers.ValidationError(
+                {"target": "Barang ini sudah tidak tersedia untuk ditawar."}
+            )
+        active_bid, active_offer = find_active_offer_pair(target, bidder)
+        if active_bid is not None or active_offer is not None:
+            raise DuplicateBidError()
+
+        validated_data["bidder"] = bidder
+        validated_data["target"] = target
         bid = super().create(validated_data)
         create_offer_from_bid(bid)
-        if not bid.target.is_profile_post:
-            bid.target.is_profile_post = True
-            bid.target.save(update_fields=["is_profile_post", "updated_at"])
+        if not target.is_profile_post:
+            target.is_profile_post = True
+            target.save(update_fields=["is_profile_post", "updated_at"])
+        CartItem.objects.get_or_create(user=bidder, barter=target)
         return bid
 
     @transaction.atomic
@@ -149,9 +324,8 @@ class BidSerializer(serializers.ModelSerializer):
             bid, title=old_title, description=old_description,
         )
         if matching_offer is not None:
-            fields = offer_fields_from_bid(bid)
-            for field, value in fields.items():
-                setattr(matching_offer, field, value)
-            matching_offer.save(update_fields=list(fields.keys()))
+            sync_offer_from_bid(bid, matching_offer)
+        else:
+            create_offer_from_bid(bid)
         return bid
     

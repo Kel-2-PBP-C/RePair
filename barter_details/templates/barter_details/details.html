@@ -66,6 +66,9 @@
 
         <div class="details">
             <div class="item-details">
+                <div class="barter-status-badge barter-status--{{ barter.status|lower }}">
+                    {{ barter.get_status_display }}
+                </div>
                 <h1>{{ barter.title }}</h1>
                 <ul class="detail-list">
                     {% if barter.item_year %}
@@ -84,12 +87,7 @@
                             <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
                             <path d="M12 17h.01"/>
                         </svg>
-                        <span>
-                            {{ barter.get_condition_display }}
-                            {% if barter.condition_percentage != None %}
-                                ({{ barter.condition_percentage }}%)
-                            {% endif %}
-                        </span>
+                        <span>{{ barter.get_condition_display }}</span>
                     </li>
                     {% endif %}
                     {% if barter.item_location %}
@@ -129,6 +127,91 @@
             </div>
         </div>
 
+        {% if user != barter.owner %}
+            {% if barter.status == "AVAILABLE" and has_active_offer %}
+                <section class="offer-status-banner offer-status-banner--pending" id="active-offer-banner" role="status">
+                    <div class="offer-status-copy">
+                        <strong>Penawaran Sudah Diajukan</strong>
+                        <p>Kamu sudah menawarkan <strong>{{ active_bid.replacement_item }}</strong> untuk barang ini.</p>
+                    </div>
+                    <form id="cancel-bid-form" method="post" action="{% url 'barter_details:cancel_bid_ajax' barter.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="offer-cancel-button" id="cancel-bid-btn">Batalkan Penawaran</button>
+                    </form>
+                </section>
+            {% elif barter.status == "NEGOTIATING" %}
+                {% if is_selected_offerer %}
+                    <section class="offer-status-banner offer-status-banner--selected" role="status">
+                        <div class="offer-status-copy">
+                            <strong>Penawaran Anda Dipilih</strong>
+                            <p>Hubungi pemilik barang untuk melanjutkan barter: <strong>{{ preferred_contact|default:"Kontak belum diatur" }}</strong></p>
+                        </div>
+                    </section>
+                {% else %}
+                    <section class="offer-status-banner offer-status-banner--notice" role="status">
+                        <div class="offer-status-copy">
+                            <strong>Barang Sedang Dalam Negosiasi</strong>
+                            <p>Penawaran baru ditutup sementara karena pemilik sedang bernegosiasi dengan penawar terpilih.</p>
+                        </div>
+                    </section>
+                {% endif %}
+            {% elif barter.status == "BARTERED" %}
+                {% if is_selected_offerer %}
+                    <section class="offer-status-banner offer-status-banner--bartered" aria-label="Ulasan barter">
+                        <div class="detail-reviews-stack">
+                            {% if offerer_to_owner_review %}
+                                <div class="detail-review-summary">
+                                    <strong>Ulasan Anda untuk {{ barter.owner.get_full_name|default:barter.owner.username }}</strong>
+                                    <p class="detail-review-rating">Rating: {{ offerer_to_owner_review.rating }}/5</p>
+                                    {% if offerer_to_owner_review.comment %}
+                                        <p>{{ offerer_to_owner_review.comment }}</p>
+                                    {% endif %}
+                                </div>
+                            {% else %}
+                                <form
+                                    id="detail-review-form"
+                                    class="detail-review-form"
+                                    method="post"
+                                    action="{% url 'profile_post:submit_bidder_review' barter.pk %}"
+                                    data-api-url="{% url 'profile_post_api:posts-reviews' barter.pk %}"
+                                >
+                                    {% csrf_token %}
+                                    <strong>Beri Ulasan untuk Pemilik Barang</strong>
+                                    <label for="detail-review-rating">Rating</label>
+                                    <select id="detail-review-rating" name="rating" required>
+                                        <option value="5">★★★★★ 5 · Sangat puas</option>
+                                        <option value="4">★★★★☆ 4 · Bagus</option>
+                                        <option value="3">★★★☆☆ 3 · Cukup</option>
+                                        <option value="2">★★☆☆☆ 2 · Kurang</option>
+                                        <option value="1">★☆☆☆☆ 1 · Mengecewakan</option>
+                                    </select>
+                                    <label for="detail-review-comment">Komentar</label>
+                                    <textarea id="detail-review-comment" name="comment" rows="3" maxlength="1000" placeholder="Ceritakan pengalaman barter"></textarea>
+                                    <button type="submit" class="bid-confirm">Kirim ulasan</button>
+                                </form>
+                            {% endif %}
+                            {% if owner_to_offerer_review %}
+                                <div class="detail-review-summary">
+                                    <strong>Ulasan dari Pemilik Barang</strong>
+                                    <p class="detail-review-rating">Rating: {{ owner_to_offerer_review.rating }}/5</p>
+                                    {% if owner_to_offerer_review.comment %}
+                                        <p>{{ owner_to_offerer_review.comment }}</p>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        </div>
+                    </section>
+                {% else %}
+                    <section class="offer-status-banner offer-status-banner--notice" role="status">
+                        <div class="offer-status-copy">
+                            <strong>Barang Sudah Dibarter</strong>
+                            <p>Barang ini sudah selesai dibarter dan tidak lagi menerima penawaran.</p>
+                        </div>
+                    </section>
+                {% endif %}
+            {% endif %}
+        {% endif %}
+
         <div class="other-items-from-same-profile">
             {% for item in other_items %}
                 <a href="{% url 'barter_details:barter_detail' item.pk %}">
@@ -152,12 +235,7 @@
                                     <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
                                     <path d="M12 17h.01"/>
                                 </svg>
-                                <span>
-                                    {{ item.get_condition_display }}
-                                    {% if item.condition_percentage != None %}
-                                        ({{ item.condition_percentage }}%)
-                                    {% endif %}
-                                </span>
+                                <span>{{ item.get_condition_display }}</span>
                             </li>
                             {% endif %}
                             {% if item.item_location %}
@@ -198,14 +276,18 @@
     </main>
 
     <!-- Jangan diganti dari base.html karena footernya beda -->
-    {% if user != barter.owner %}
+    {% if user != barter.owner and barter.status == "AVAILABLE" %}
         <footer class="site-footer">
-            <button type="button" class="cart-button" id="open-cart">Tambah ke Keranjang</button>
-            <button type="button" class="bid-button" id="open-bid">Ajukan Penawaran</button>
+            {% if in_cart %}
+                <button type="button" class="cart-button cart-button--disabled" id="open-cart" disabled aria-disabled="true">Sudah di Keranjang</button>
+            {% else %}
+                <button type="button" class="cart-button" id="open-cart">Tambah ke Keranjang</button>
+            {% endif %}
+            <button type="button" class="bid-button" id="open-bid">{% if has_active_offer %}Ubah Penawaran{% else %}Ajukan Penawaran{% endif %}</button>
         </footer>
 
         <dialog id="bid-modal" class="bid-modal">
-            <h2>Ajukan Penawaran</h2>
+            <h2>{% if has_active_offer %}Ubah Penawaran{% else %}Ajukan Penawaran{% endif %}</h2>
             <p class="bid-target">Kamu menawar <strong>{{ barter.title }}</strong></p>
 
             <form id="bid-form" novalidate data-url="{% url 'barter_details:submit_bid_ajax' barter.pk %}">
@@ -237,11 +319,13 @@
         <dialog id="cart-modal" class="bid-modal">
             <h2>Tambah ke Keranjang?</h2>
             <p class="bid-target">Kamu akan menambahkan <strong>{{ barter.title }}</strong> ke keranjang.</p>
-
-            <div class="bid-actions">
-                <button type="button" class="bid-cancel" id="cart-cancel">Batal</button>
-                <button type="button" class="bid-confirm" id="cart-confirm">Ya, Tambahkan</button>
-            </div>
+            <form id="cart-form" method="post" action="{% url 'keranjang:tambah_keranjang' barter.pk %}" data-api-url="{% url 'barter_details:barter_details_api:cart-add' %}">
+                {% csrf_token %}
+                <div class="bid-actions">
+                    <button type="button" class="bid-cancel" id="cart-cancel">Batal</button>
+                    <button type="submit" class="bid-confirm" id="cart-confirm">Ya, Tambahkan</button>
+                </div>
+            </form>
         </dialog>
     {% endif %}
 
@@ -373,9 +457,12 @@
                     });
                     const data = await response.json();
 
-                    if (response.status === 201) {
+                    if (response.status === 200 || response.status === 201) {
                         showToast(data.message, 'success');
-                        setTimeout(closeModal, 1200);
+                        setTimeout(() => {
+                            closeModal();
+                            window.location.reload();
+                        }, 800);
                     } else if (response.status === 400 && data.errors) {
                         showFieldErrors(data.errors);
                     } else {
@@ -409,34 +496,128 @@
         const openButton = document.getElementById('open-cart');
         const cancelButton = document.getElementById('cart-cancel');
         const confirmButton = document.getElementById('cart-confirm');
-        if (!modal || !openButton) return;
+        const cartForm = document.getElementById('cart-form');
+        if (modal && openButton && cartForm) {
+            function openModal() {
+                if (openButton.disabled) return;
+                confirmButton.disabled = false;
+                modal.showModal();
+                document.body.classList.add('modal-open');
+            }
 
-        function openModal() {
-            confirmButton.disabled = false;
-            modal.showModal();
-            document.body.classList.add('modal-open');
+            function closeModal() {
+                modal.close();
+            }
+
+            async function handleConfirm(event) {
+                event.preventDefault();
+                confirmButton.disabled = true;
+                const csrfInput = cartForm.querySelector('input[name="csrfmiddlewaretoken"]');
+                try {
+                    const response = await fetch(cartForm.dataset.apiUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': csrfInput ? csrfInput.value : '',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: JSON.stringify({ barter: '{{ barter.pk }}' }),
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (response.ok) {
+                        openButton.disabled = true;
+                        openButton.setAttribute('aria-disabled', 'true');
+                        openButton.classList.add('cart-button--disabled');
+                        openButton.textContent = 'Sudah di Keranjang';
+                        showToast(data.detail || 'Ditambahkan ke keranjang.', 'success');
+                        closeModal();
+                    } else if (response.status === 401 || response.status === 403) {
+                        showToast('Kamu harus login terlebih dahulu untuk menambahkan ke keranjang.', 'error');
+                        confirmButton.disabled = false;
+                    } else {
+                        showToast(data.detail || 'Gagal menambahkan ke keranjang.', 'error');
+                        confirmButton.disabled = false;
+                    }
+                } catch (err) {
+                    showToast('Koneksi ke server terputus. Periksa jaringan dan coba lagi.', 'error');
+                    confirmButton.disabled = false;
+                }
+            }
+
+            openButton.addEventListener('click', openModal);
+            cancelButton.addEventListener('click', closeModal);
+            cartForm.addEventListener('submit', handleConfirm);
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) closeModal();
+            });
+            modal.addEventListener('close', () => {
+                document.body.classList.remove('modal-open');
+            });
         }
 
-        function closeModal() {
-            modal.close();
+        const cancelBidForm = document.getElementById('cancel-bid-form');
+        const cancelBidBtn = document.getElementById('cancel-bid-btn');
+        if (cancelBidForm && cancelBidBtn) {
+            cancelBidForm.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                cancelBidBtn.disabled = true;
+                try {
+                    const response = await fetch(cancelBidForm.action, {
+                        method: 'POST',
+                        body: new FormData(cancelBidForm),
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (response.ok) {
+                        showToast(data.message || 'Penawaran berhasil dibatalkan.', 'success');
+                        setTimeout(() => { window.location.reload(); }, 600);
+                    } else {
+                        showToast(data.message || 'Gagal membatalkan penawaran.', 'error');
+                        cancelBidBtn.disabled = false;
+                    }
+                } catch (err) {
+                    showToast('Koneksi ke server terputus. Periksa jaringan dan coba lagi.', 'error');
+                    cancelBidBtn.disabled = false;
+                }
+            });
         }
 
-        async function handleConfirm() {
-            confirmButton.disabled = true;
-
-            showToast('Penambahan barang ke keranjang dari halaman detail belum tersedia.', 'warning');
-            setTimeout(closeModal, 1000);
+        const detailReviewForm = document.getElementById('detail-review-form');
+        if (detailReviewForm) {
+            detailReviewForm.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                const submitBtn = detailReviewForm.querySelector('button[type="submit"]');
+                const csrfInput = detailReviewForm.querySelector('input[name="csrfmiddlewaretoken"]');
+                const ratingInput = detailReviewForm.querySelector('select[name="rating"]');
+                const commentInput = detailReviewForm.querySelector('textarea[name="comment"]');
+                submitBtn.disabled = true;
+                try {
+                    const response = await fetch(detailReviewForm.dataset.apiUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': csrfInput ? csrfInput.value : '',
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: JSON.stringify({
+                            rating: Number(ratingInput.value),
+                            comment: commentInput.value,
+                        }),
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (response.ok) {
+                        showToast('Ulasan berhasil dikirim.', 'success');
+                        setTimeout(() => { window.location.reload(); }, 600);
+                    } else {
+                        showToast(data.detail || 'Ulasan gagal dikirim.', 'error');
+                        submitBtn.disabled = false;
+                    }
+                } catch (err) {
+                    showToast('Koneksi ke server terputus. Periksa jaringan dan coba lagi.', 'error');
+                    submitBtn.disabled = false;
+                }
+            });
         }
-
-        openButton.addEventListener('click', openModal);
-        cancelButton.addEventListener('click', closeModal);
-        confirmButton.addEventListener('click', handleConfirm);
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) closeModal();
-        });
-        modal.addEventListener('close', () => {
-            document.body.classList.remove('modal-open');
-        });
     });
 
         document.addEventListener('DOMContentLoaded', () => {

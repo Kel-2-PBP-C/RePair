@@ -687,3 +687,117 @@ body.modal-open {
         margin-top: 80px;
     }
 }
+
+.barter-status-badge {
+    display: inline-block;
+    margin-bottom: 0.65rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.barter-status--available {
+    background: #edf3e5;
+    color: #315b3b;
+}
+
+.barter-status--negotiating {
+    background: #fff4d8;
+    color: #765714;
+}
+
+.barter-status--bartered {
+    background: #e8eefb;
+    color: #3e5485;
+}
+
+.offer-status-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0 0 2rem;
+    padding: 1.25rem 1.5rem;
+    border-radius: 1rem;
+    border: 1px solid #d7e7da;
+    background: #f5fbf6;
+}
+
+.offer-status-banner--selected {
+    border-color: #eed48c;
+    background: #fffaf0;
+}
+
+.offer-status-banner--notice {
+    border-color: #d6dde8;
+    background: #f6f8fc;
+}
+
+.offer-status-banner--bartered {
+    border-color: #d6dde8;
+    background: #ffffff;
+}
+
+.offer-status-copy strong {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--green-8);
+}
+
+.offer-cancel-button {
+    padding: 0.6rem 1rem;
+    border-radius: 0.75rem;
+    border: 1px solid #e7b9b5;
+    background: #fff5f4;
+    color: var(--red);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.offer-cancel-button:hover {
+    background: #ffe8e5;
+}
+
+.cart-button--disabled,
+.cart-button:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+    background-color: var(--off-white);
+}
+
+.cart-button--disabled:hover,
+.cart-button:disabled:hover {
+    scale: 1;
+}
+
+.detail-reviews-stack {
+    display: grid;
+    gap: 1rem;
+    width: 100%;
+}
+
+.detail-review-form {
+    display: grid;
+    gap: 0.65rem;
+    width: 100%;
+}
+
+.detail-review-form select,
+.detail-review-form textarea {
+    width: 100%;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid #d6ddce;
+    border-radius: 0.5rem;
+    font-family: inherit;
+}
+
+.detail-review-summary {
+    padding: 0.75rem 1rem;
+    border-radius: 0.75rem;
+    background: #f7f9f4;
+    border: 1px solid #e4e9e2;
+}
