@@ -1,14 +1,14 @@
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Prefetch
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
 from barter_details.models import Barter
-from profile_post.models import BarterOffer, BarterReview
+from profile_post.views import _get_user_contact
 
+from .api_views import resolve_user_cart_state, user_cart_queryset
 from .forms import FavoriteForm
 from .models import CartItem
 
@@ -17,33 +17,7 @@ from .models import CartItem
 @require_GET
 def keranjang(request):
     # Mengambil barang milik pengguna yang sedang login.
-    cart_items = (
-        CartItem.objects
-        .filter(user=request.user)
-        .select_related(
-            "barter",
-            "barter__owner",
-            "barter__owner__profile",
-        )
-        .prefetch_related(
-            Prefetch(
-                "barter__offers",
-                queryset=BarterOffer.objects.filter(
-                    offerer=request.user,
-                    is_selected=True,
-                ),
-                to_attr="cart_user_selected_offers",
-            ),
-            Prefetch(
-                "barter__reviews",
-                queryset=BarterReview.objects.filter(
-                    reviewer=request.user,
-                    role=BarterReview.RoleChoices.OFFERER_TO_OWNER,
-                ),
-                to_attr="cart_user_reviews",
-            ),
-        )
-    )
+    cart_items = user_cart_queryset(request.user)
 
     # Pencarian berdasarkan nama barang.
     search_query = request.GET.get("q", "").strip()
@@ -70,24 +44,16 @@ def keranjang(request):
     # Menyiapkan informasi tambahan untuk template.
     for cart_item in cart_items:
         barter = cart_item.barter
+        state = resolve_user_cart_state(barter, request.user)
 
-        cart_item.owner_contact = (
-            getattr(
-                getattr(barter.owner, "profile", None),
-                "social_contact",
-                "",
-            ) or ""
-        ).strip()
-
-        cart_item.user_selected_offer = next(
-            iter(barter.cart_user_selected_offers),
-            None,
+        cart_item.owner_contact = _get_user_contact(barter.owner)
+        cart_item.user_selected_offer = state["selected_offer"]
+        cart_item.is_selected_offerer = state["is_selected_offerer"]
+        cart_item.has_pending_offer = (
+            barter.status == Barter.StatusChoices.AVAILABLE
+            and state["user_offer_status"] == "pending"
         )
-
-        cart_item.user_barter_review = next(
-            iter(barter.cart_user_reviews),
-            None,
-        )
+        cart_item.user_barter_review = state["review"]
 
     return render(
         request,

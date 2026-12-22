@@ -7,8 +7,9 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase
 
 from accounts.models import Profile
-from barter_details.models import Barter
+from barter_details.models import Barter, Bid
 from keranjang.models import CartItem
+from profile_post.models import BarterOffer, BarterReview
 
 
 User = get_user_model()
@@ -273,3 +274,88 @@ class KeranjangApiTests(APITestCase):
         )
         self.assertEqual(own_del.status_code, 204)
         self.assertFalse(CartItem.objects.filter(pk=own_item.pk).exists())
+
+    def test_get_cart_exposes_offer_status_winner_and_review_state(self):
+        barter_pending = self.barter
+        barter_rejected = Barter.objects.create(
+            owner=self.owner,
+            title="Kamera Rejected",
+            description="Rejected bid test",
+            condition=Barter.ConditionChoices.GOOD,
+            item_location="Kota Depok, Jawa Barat",
+        )
+        barter_selected = self.other_barter
+        barter_no_offer = Barter.objects.create(
+            owner=self.owner,
+            title="Meja Kayu",
+            description="Belum ditawar",
+            condition=Barter.ConditionChoices.NEW,
+            item_location="Kota Bekasi, Jawa Barat",
+        )
+
+        CartItem.objects.create(user=self.user, barter=barter_pending)
+        CartItem.objects.create(user=self.user, barter=barter_rejected)
+        CartItem.objects.create(user=self.user, barter=barter_selected, is_favorite=True)
+        CartItem.objects.create(user=self.user, barter=barter_no_offer)
+
+        Bid.objects.create(
+            target=barter_pending,
+            bidder=self.user,
+            replacement_item="Lensa",
+            replacement_description="Jernih",
+            condition=Bid.ConditionChoices.GOOD,
+            status=Bid.Status.PENDING,
+        )
+        Bid.objects.create(
+            target=barter_rejected,
+            bidder=self.user,
+            replacement_item="Tripod",
+            replacement_description="Kokoh",
+            condition=Bid.ConditionChoices.GOOD,
+            status=Bid.Status.REJECTED,
+        )
+        barter_selected.status = Barter.StatusChoices.BARTERED
+        barter_selected.is_profile_post = True
+        barter_selected.save(update_fields=["status", "is_profile_post"])
+        BarterOffer.objects.create(
+            post=barter_selected,
+            offerer=self.user,
+            offered_item_title="Jaket",
+            offered_item_description="Baru",
+            is_selected=True,
+        )
+        BarterReview.objects.create(
+            post=barter_selected,
+            reviewer=self.user,
+            reviewee=self.owner,
+            role=BarterReview.RoleChoices.OFFERER_TO_OWNER,
+            rating=5,
+            comment="Barang sesuai",
+        )
+
+        client, _ = self.session_client(self.user)
+        response = client.get(self.cart_url)
+
+        self.assertEqual(response.status_code, 200)
+        by_barter = {item["barter_id"]: item for item in response.data}
+
+        self.assertTrue(by_barter[str(barter_selected.pk)]["has_user_offered"])
+        self.assertEqual(by_barter[str(barter_selected.pk)]["user_offer_status"], "selected")
+        self.assertTrue(by_barter[str(barter_selected.pk)]["is_selected_offerer"])
+        self.assertEqual(
+            by_barter[str(barter_selected.pk)]["to_owner_review"],
+            {"rating": 5, "comment": "Barang sesuai"},
+        )
+
+        self.assertTrue(by_barter[str(barter_pending.pk)]["has_user_offered"])
+        self.assertEqual(by_barter[str(barter_pending.pk)]["user_offer_status"], "pending")
+        self.assertFalse(by_barter[str(barter_pending.pk)]["is_selected_offerer"])
+        self.assertIsNone(by_barter[str(barter_pending.pk)]["to_owner_review"])
+
+        self.assertFalse(by_barter[str(barter_rejected.pk)]["has_user_offered"])
+        self.assertEqual(by_barter[str(barter_rejected.pk)]["user_offer_status"], "rejected")
+        self.assertFalse(by_barter[str(barter_rejected.pk)]["is_selected_offerer"])
+
+        self.assertFalse(by_barter[str(barter_no_offer.pk)]["has_user_offered"])
+        self.assertEqual(by_barter[str(barter_no_offer.pk)]["user_offer_status"], "")
+        self.assertFalse(by_barter[str(barter_no_offer.pk)]["is_selected_offerer"])
