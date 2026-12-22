@@ -20,6 +20,7 @@ from .models import BarterOffer, BarterReview, Post
 from .views import (
     _calc_delta,
     _get_post_or_404,
+    _get_user_contact,
     _get_user_default_region,
     _query_accounts_regions,
 )
@@ -206,16 +207,23 @@ class ProfilePostViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=('get',), url_path='forum')
     def forum(self, request):
-        posts = Barter.objects.for_forum().select_related('owner').order_by('-created_at')[:20]
+        posts = Barter.objects.for_forum().select_related(
+            'owner', 'owner__profile',
+        ).order_by('-created_at')[:20]
         return Response({
             'forum_posts': [{
                 'id': post.id,
                 'title': post.title,
+                'description': post.description,
+                'thumbnail': post.thumbnail,
                 'owner': post.owner.username,
+                'owner_contact': _get_user_contact(post.owner),
                 'location_code': post.location_code,
                 'location': post.location,
                 'category_code': post.category,
                 'category_label': post.get_category_display() if post.category else '',
+                'condition': post.condition,
+                'condition_label': post.get_condition_display(),
                 'preferred_barter': post.preferred_barter,
                 'status': post.get_status_display(),
             } for post in posts]
