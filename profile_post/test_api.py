@@ -219,6 +219,83 @@ class ProfilePostRestApiTests(TestCase):
             [post.pk, other_post.pk],
         )
 
+    def test_forum_includes_detail_and_contact_fields_without_leaking_email(self):
+        self.owner.email = 'owner-private@example.test'
+        self.owner.save(update_fields=['email'])
+        self.owner_profile.social_contact = '@post_owner'
+        self.owner_profile.save(update_fields=['social_contact'])
+
+        self.other_user.email = 'other-private@example.test'
+        self.other_user.save(update_fields=['email'])
+        Profile.objects.create(user=self.other_user, social_contact='')
+
+        no_profile_user = User.objects.create_user(
+            username='no-profile-user',
+            password='password',
+            email='noprofile-private@example.test',
+        )
+
+        owner_post = self.make_post(
+            title='Vintage Lamp',
+            description='Brass desk lamp in working order',
+            thumbnail='https://example.test/lamp.jpg',
+            condition=Barter.ConditionChoices.NEW,
+            item_replacement='Desk clock',
+            location_code='3276',
+            item_location='Kota Depok, Jawa Barat',
+            category='perabot',
+        )
+        other_post = self.make_post(
+            owner=self.other_user,
+            title='Paperback Novel',
+            description='Clean paperback edition',
+            condition=Barter.ConditionChoices.REPAIR,
+            category='buku',
+        )
+        no_profile_post = self.make_post(
+            owner=no_profile_user,
+            title='Board Game',
+            description='Complete pieces',
+            condition=Barter.ConditionChoices.GOOD,
+            category='hobi',
+        )
+
+        with self.assertNumQueries(1):
+            response = self.client.get(reverse('profile_post_api:posts-forum'))
+
+        self.assertEqual(response.status_code, 200)
+        by_id = {item['id']: item for item in response.data['forum_posts']}
+        self.assertEqual(
+            by_id[owner_post.pk],
+            {
+                'id': owner_post.pk,
+                'title': 'Vintage Lamp',
+                'description': 'Brass desk lamp in working order',
+                'thumbnail': 'https://example.test/lamp.jpg',
+                'owner': 'post-owner',
+                'owner_contact': '@post_owner',
+                'location_code': '3276',
+                'location': 'Kota Depok, Jawa Barat',
+                'category_code': 'perabot',
+                'category_label': 'Perabot',
+                'condition': Barter.ConditionChoices.NEW,
+                'condition_label': 'Baru',
+                'preferred_barter': 'Desk clock',
+                'status': 'Tersedia',
+            },
+        )
+        self.assertEqual(by_id[other_post.pk]['owner_contact'], '')
+        self.assertEqual(by_id[other_post.pk]['condition'], Barter.ConditionChoices.REPAIR)
+        self.assertEqual(by_id[other_post.pk]['condition_label'], 'Butuh Perbaikan')
+        self.assertTrue(by_id[other_post.pk]['thumbnail'])
+        self.assertEqual(by_id[no_profile_post.pk]['owner_contact'], '')
+        for leaked_email in (
+            'owner-private@example.test',
+            'other-private@example.test',
+            'noprofile-private@example.test',
+        ):
+            self.assertNotContains(response, leaked_email)
+
     def test_offer_selection_negotiation_cancellation_and_completion(self):
         post = self.make_post()
         offer = BarterOffer.objects.create(
