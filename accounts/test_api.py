@@ -4,6 +4,8 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from . import google_auth
+from .api_serializers import RegisterSerializer
+from .forms import LoginForm, ProfileForm
 from .models import GoogleIdentity, Profile
 
 User = get_user_model()
@@ -167,3 +169,116 @@ class AccountsRestApiTests(TestCase):
         response = self.client.get(reverse("accounts_api:profile"))
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.data["is_complete"])
+
+    def test_register_without_email_creates_account_with_empty_email(self):
+        response = self.post("register", {"username": "mobile1", "password": "Rahasia-Kuat-2026"})
+
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get(username="mobile1")
+        self.assertEqual(user.email, "")
+        self.assertEqual(response.data["profile"]["email"], "")
+        self.assertEqual(response.data["profile"]["username"], "mobile1")
+        self.assertFalse(response.data["profile"]["is_complete"])
+
+    def test_register_normalizes_blank_and_whitespace_email_without_collision(self):
+        first = self.post("register", {"username": "mobile1", "password": "Rahasia-Kuat-2026"})
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(first.data["profile"]["email"], "")
+
+        self.client.logout()
+        second = self.post("register", {
+            "username": "mobile2", "email": "", "password": "Rahasia-Kuat-2026",
+        })
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(second.data["profile"]["email"], "")
+
+        self.client.logout()
+        third = self.post("register", {
+            "username": "mobile3", "email": "   ", "password": "Rahasia-Kuat-2026",
+        })
+        self.assertEqual(third.status_code, 201)
+        self.assertEqual(third.data["profile"]["email"], "")
+        self.assertEqual(User.objects.filter(email="").count(), 3)
+        self.assertEqual(RegisterSerializer().validate_email("   "), "")
+
+    def test_register_with_nonempty_email_lowercases_and_rejects_duplicates(self):
+        self.post("register", {"username": "mobile1", "password": "Rahasia-Kuat-2026"})
+        self.client.logout()
+
+        created = self.post("register", {
+            "username": "web1", "email": "  Baru@Example.COM ", "password": "Rahasia-Kuat-2026",
+        })
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(User.objects.get(username="web1").email, "baru@example.com")
+
+        self.client.logout()
+        duplicate = self.post("register", {
+            "username": "web2", "email": "BARU@example.com", "password": "Rahasia-Kuat-2026",
+        })
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn("email", duplicate.data)
+
+        invalid = self.post("register", {
+            "username": "web3", "email": "bukan-email", "password": "Rahasia-Kuat-2026",
+        })
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("email", invalid.data)
+
+    def test_register_without_email_still_validates_password(self):
+        response = self.post("register", {"username": "mobileuser", "password": "mobileuser"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("password", response.data)
+
+    def test_no_email_user_works_with_profile_settings_form_and_login(self):
+        register = self.post("register", {"username": "mobile1", "password": "Rahasia-Kuat-2026"})
+        self.assertEqual(register.status_code, 201)
+        token = register.data["csrfToken"]
+
+        profile_res = self.client.get(reverse("accounts_api:profile"))
+        self.assertEqual(profile_res.status_code, 200)
+        self.assertEqual(profile_res.data["email"], "")
+
+        patch_res = self.client.patch(
+            reverse("accounts_api:profile"),
+            {"full_name": "Mobile User", "domicile": "Depok"},
+            format="json", HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data["email"], "")
+
+        settings_res = self.client.get(reverse("accounts_api:settings"))
+        self.assertEqual(settings_res.status_code, 200)
+        self.assertEqual(settings_res.data["email"], "")
+        self.assertEqual(settings_res.data["initials"], "MU")
+
+        user = User.objects.get(username="mobile1")
+        profile = Profile.objects.get(user=user)
+        unbound_form = ProfileForm(user=user, instance=profile)
+        self.assertEqual(unbound_form["email"].value(), "")
+
+        invalid_form = ProfileForm(user=user, instance=profile, data={
+            "username": "mobile1", "full_name": "Mobile User", "email": "",
+            "domicile": "Depok", "birth_date": "2000-01-01",
+        })
+        self.assertFalse(invalid_form.is_valid())
+        self.assertIn("email", invalid_form.errors)
+
+        valid_form = ProfileForm(user=user, instance=profile, data={
+            "username": "mobile1", "full_name": "Mobile User", "email": "Mobile1@Example.com",
+            "domicile": "Depok", "birth_date": "2000-01-01",
+        })
+        self.assertTrue(valid_form.is_valid(), valid_form.errors)
+
+        self.client.logout()
+        login_res = self.post("login", {"username": "mobile1", "password": "Rahasia-Kuat-2026"})
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(login_res.data["profile"]["email"], "")
+
+        self.client.logout()
+        for blank in ("", "   "):
+            with self.subTest(identifier=blank):
+                blank_res = self.post("login", {"username": blank, "password": "Rahasia-Kuat-2026"})
+                self.assertEqual(blank_res.status_code, 400)
+                form = LoginForm(data={"username": blank, "password": "Rahasia-Kuat-2026"})
+                self.assertFalse(form.is_valid())
