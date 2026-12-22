@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Avg, Count, Q
 from django.shortcuts import get_object_or_404
@@ -10,7 +11,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.authentication import SessionAuthentication
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.response import Response
 
 from barter_details.models import Barter
@@ -277,11 +278,31 @@ class ProfilePostViewSet(viewsets.ModelViewSet):
         post.save(update_fields=['status', 'completed_at', 'updated_at'])
         return Response({'status': 'success'})
 
-    @action(detail=True, methods=('post',), url_path='reviews')
+    @action(
+        detail=True,
+        methods=('post',),
+        url_path='reviews',
+        authentication_classes=(TokenAuthentication, SessionAuthentication),
+    )
     def reviews(self, request, pk=None):
-        post = _get_post_or_404(pk, is_profile_post=True)
+        try:
+            post = get_object_or_404(Barter, pk=pk)
+        except (ValueError, DjangoValidationError):
+            raise NotFound()
         is_owner = post.owner_id == request.user.pk
         selected_offer = post.offers.filter(is_selected=True).first()
+        if selected_offer is None:
+            accepted_bid = (
+                post.bids_received.filter(status='accepted')
+                .select_related('bidder', 'bidder__profile')
+                .first()
+            )
+            if accepted_bid is not None:
+                from barter_details.bid_serializer import create_offer_from_bid
+
+                selected_offer = create_offer_from_bid(accepted_bid)
+                selected_offer.is_selected = True
+                selected_offer.save(update_fields=['is_selected'])
         is_selected_offerer = (
             selected_offer is not None
             and selected_offer.offerer_id == request.user.pk
