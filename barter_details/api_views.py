@@ -12,6 +12,7 @@ from barter_details.bid_serializer import (
     BidSerializer,
     create_offer_from_bid,
     find_matching_offer,
+    get_barter_viewer_state,
 )
 from barter_details.models import Barter, Bid
 from rest_framework.permissions import AllowAny
@@ -19,6 +20,7 @@ from barter_details.barter_serializer import BarterSerializer, owner_data
 from django.core.exceptions import ValidationError
 from keranjang.api_views import cart_list_response
 from keranjang.models import CartItem
+from profile_post.views import _get_offer_contact
 
 AUTH_CLASSES = [TokenAuthentication, SessionAuthentication]
 
@@ -81,7 +83,7 @@ def bid_detail(request, pk):
 
     if request.method == "DELETE":
         with transaction.atomic():
-            matching_offer = find_matching_offer(bid)
+            matching_offer = find_matching_offer(bid, fallback=True)
             if matching_offer is not None:
                 matching_offer.delete()
             bid.delete()
@@ -156,21 +158,63 @@ def bid_accept(request, pk):
 def bid_reject(request, pk):
     return _respond_to_bid(request, pk, Bid.Status.REJECTED)
 
+def _serialize_review(review):
+    if review is None:
+        return None
+    return {"rating": review.rating, "comment": review.comment}
+
+
 @api_view(["GET"])
 @authentication_classes(AUTH_CLASSES)
 @permission_classes([AllowAny])
 def barter_detail_api(request, pk):
-    barter = get_object_or_404(Barter.objects.select_related("owner"), pk=pk)
+    barter = get_object_or_404(
+        Barter.objects.select_related("owner", "owner__profile"), pk=pk,
+    )
     other_items = (
         Barter.objects.filter(owner=barter.owner, status=Barter.StatusChoices.AVAILABLE)
         .exclude(pk=pk)[:6]
     )
     context = {"request": request}
+    state = get_barter_viewer_state(barter, request.user)
+    selected_offer_obj = state["selected_offer_obj"]
+    selected_offer_data = None
+    if (state["is_owner"] or state["is_selected_offerer"]) and selected_offer_obj is not None:
+        selected_offer_data = {
+            "id": selected_offer_obj.pk,
+            "offerer_name": (
+                selected_offer_obj.offerer.get_full_name()
+                or selected_offer_obj.offerer.username
+            ),
+            "offerer_contact": _get_offer_contact(selected_offer_obj),
+            "offered_item_title": selected_offer_obj.offered_item_title,
+            "offered_item_description": selected_offer_obj.offered_item_description,
+        }
+
+    reviews_data = None
+    if state["is_owner"] or (
+        state["is_selected_offerer"] and barter.status == Barter.StatusChoices.BARTERED
+    ):
+        reviews_data = {
+            "to_offerer": _serialize_review(state["owner_to_offerer_review"]),
+            "to_owner": _serialize_review(state["offerer_to_owner_review"]),
+        }
+
     return Response({
         "barter": BarterSerializer(barter, context=context).data,
         "owner": owner_data(barter.owner),
-        "is_owner": request.user.is_authenticated and barter.owner_id == request.user.id,
+        "is_owner": state["is_owner"],
         "other_items": BarterSerializer(other_items, many=True, context=context).data,
+        "in_cart": state["in_cart"],
+        "user_has_offered": state["user_has_offered"],
+        "is_selected_offerer": state["is_selected_offerer"],
+        "my_offer": (
+            BidSerializer(state["active_bid"], context=context).data
+            if state["active_bid"] is not None
+            else None
+        ),
+        "selected_offer": selected_offer_data,
+        "reviews": reviews_data,
     })
 
 @api_view(["GET", "POST"])
