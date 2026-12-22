@@ -3,7 +3,8 @@ from django.test import TestCase
 from django.urls import reverse
 
 from accounts.models import Profile
-from profile_post.models import BarterOffer
+from keranjang.models import CartItem
+from profile_post.models import BarterOffer, BarterReview
 from .models import Barter, Bid
 
 
@@ -107,7 +108,14 @@ class BarterDetailTests(TestCase):
         self.assertEqual(offer.offered_item_location_code, '32.76')
         self.assertEqual(offer.offered_item_category, 'buku')
         self.assertEqual(offer.offered_item_condition, Bid.ConditionChoices.GOOD)
-        self.assertFalse(Bid.objects.exists())
+        bid = Bid.objects.get()
+        self.assertEqual(bid.target, self.barter)
+        self.assertEqual(bid.bidder, self.viewer)
+        self.assertEqual(bid.replacement_item, 'A')
+        self.assertEqual(bid.condition, Bid.ConditionChoices.GOOD)
+        self.assertTrue(
+            CartItem.objects.filter(user=self.viewer, barter=self.barter).exists()
+        )
 
         self.client.force_login(self.owner)
         self.barter.refresh_from_db()
@@ -125,3 +133,156 @@ class BarterDetailTests(TestCase):
         self.assertEqual(inbox_response.status_code, 200)
         self.assertEqual(len(inbox_response.json()['offers']), 1)
         self.assertEqual(inbox_response.json()['offers'][0]['offered_item_title'], 'A')
+
+    def test_submit_bid_ajax_updates_existing_active_offer_and_cancel_removes_both(self):
+        self.client.force_login(self.viewer)
+        payload = {
+            'replacement_type': Bid.ReplacementType.GOODS,
+            'replacement_item': 'Old Item',
+            'replacement_description': 'Old desc',
+            'replacement_thumbnail': '',
+            'replacement_location': 'Depok',
+            'replacement_location_code': '32.76',
+            'replacement_category': 'buku',
+            'condition': Bid.ConditionChoices.GOOD,
+        }
+        create_res = self.client.post(
+            reverse('barter_details:submit_bid_ajax', args=[self.barter.pk]),
+            payload,
+        )
+        self.assertEqual(create_res.status_code, 201)
+
+        update_res = self.client.post(
+            reverse('barter_details:submit_bid_ajax', args=[self.barter.pk]),
+            {
+                **payload,
+                'replacement_item': 'Updated Item',
+                'replacement_description': 'Updated desc',
+                'condition': Bid.ConditionChoices.NEW,
+            },
+        )
+        self.assertEqual(update_res.status_code, 200)
+        self.assertTrue(update_res.json()['updated'])
+        self.assertEqual(Bid.objects.count(), 1)
+        self.assertEqual(BarterOffer.objects.count(), 1)
+        self.assertEqual(Bid.objects.get().replacement_item, 'Updated Item')
+        self.assertEqual(BarterOffer.objects.get().offered_item_title, 'Updated Item')
+        self.assertEqual(
+            BarterOffer.objects.get().offered_item_condition,
+            Bid.ConditionChoices.NEW,
+        )
+
+        detail_res = self.client.get(
+            reverse('barter_details:barter_detail', args=[self.barter.pk])
+        )
+        self.assertContains(detail_res, 'Tersedia')
+        self.assertContains(detail_res, 'Sudah di Keranjang')
+        self.assertContains(detail_res, 'Penawaran Sudah Diajukan')
+        self.assertContains(detail_res, 'Ubah Penawaran')
+        self.assertContains(detail_res, 'Batalkan Penawaran')
+        self.assertContains(detail_res, 'value="Updated Item"')
+        self.assertContains(detail_res, 'value="32.76"')
+
+        cancel_res = self.client.post(
+            reverse('barter_details:cancel_bid_ajax', args=[self.barter.pk])
+        )
+        self.assertEqual(cancel_res.status_code, 200)
+        self.assertFalse(Bid.objects.exists())
+        self.assertFalse(BarterOffer.objects.exists())
+        self.assertTrue(
+            CartItem.objects.filter(user=self.viewer, barter=self.barter).exists()
+        )
+
+        missing_cancel = self.client.post(
+            reverse('barter_details:cancel_bid_ajax', args=[self.barter.pk])
+        )
+        self.assertEqual(missing_cancel.status_code, 404)
+
+        self.barter.status = Barter.StatusChoices.NEGOTIATING
+        self.barter.save(update_fields=['status'])
+        non_avail_cancel = self.client.post(
+            reverse('barter_details:cancel_bid_ajax', args=[self.barter.pk])
+        )
+        self.assertEqual(non_avail_cancel.status_code, 400)
+
+        self.client.logout()
+        anon_cancel = self.client.post(
+            reverse('barter_details:cancel_bid_ajax', args=[self.barter.pk])
+        )
+        self.assertEqual(anon_cancel.status_code, 401)
+
+    def test_detail_page_hides_percentage_and_renders_negotiating_and_bartered_states(self):
+        self.barter.condition_percentage = 85
+        self.barter.save(update_fields=['condition_percentage'])
+        offer = BarterOffer.objects.create(
+            post=self.barter,
+            offerer=self.viewer,
+            offered_item_title='Buku',
+            offered_item_description='Bagus',
+            offerer_contact='@viewer-contact',
+            is_selected=True,
+        )
+        self.barter.status = Barter.StatusChoices.NEGOTIATING
+        self.barter.is_profile_post = True
+        self.barter.save(update_fields=['status', 'is_profile_post'])
+
+        self.client.force_login(self.viewer)
+        neg_winner = self.client.get(
+            reverse('barter_details:barter_detail', args=[self.barter.pk])
+        )
+        self.assertNotContains(neg_winner, '(85%)')
+        self.assertContains(neg_winner, 'Bekas - Layak Pakai')
+        self.assertContains(neg_winner, 'Dalam Negosiasi')
+        self.assertContains(neg_winner, 'Penawaran Anda Dipilih')
+        self.assertContains(neg_winner, '@owner-contact')
+        self.assertNotContains(neg_winner, 'id="open-cart"')
+        self.assertNotContains(neg_winner, 'id="open-bid"')
+
+        bystander = get_user_model().objects.create_user(
+            username='bystander', password='test-password',
+        )
+        self.client.force_login(bystander)
+        neg_other = self.client.get(
+            reverse('barter_details:barter_detail', args=[self.barter.pk])
+        )
+        self.assertContains(neg_other, 'Barang Sedang Dalam Negosiasi')
+        self.assertNotContains(neg_other, 'Penawaran Anda Dipilih')
+
+        self.barter.status = Barter.StatusChoices.BARTERED
+        self.barter.save(update_fields=['status'])
+        bartered_other = self.client.get(
+            reverse('barter_details:barter_detail', args=[self.barter.pk])
+        )
+        self.assertContains(bartered_other, 'Barang Sudah Dibarter')
+
+        self.client.force_login(self.viewer)
+        bartered_winner = self.client.get(
+            reverse('barter_details:barter_detail', args=[self.barter.pk])
+        )
+        self.assertContains(bartered_winner, 'id="detail-review-form"')
+
+        BarterReview.objects.create(
+            post=self.barter,
+            reviewer=self.viewer,
+            reviewee=self.owner,
+            role=BarterReview.RoleChoices.OFFERER_TO_OWNER,
+            rating=5,
+            comment='Sangat baik',
+        )
+        BarterReview.objects.create(
+            post=self.barter,
+            reviewer=self.owner,
+            reviewee=self.viewer,
+            role=BarterReview.RoleChoices.OWNER_TO_OFFERER,
+            rating=4,
+            comment='Tepat waktu',
+        )
+        reviewed_winner = self.client.get(
+            reverse('barter_details:barter_detail', args=[self.barter.pk])
+        )
+        self.assertNotContains(reviewed_winner, 'id="detail-review-form"')
+        self.assertContains(reviewed_winner, 'Rating: 5/5')
+        self.assertContains(reviewed_winner, 'Sangat baik')
+        self.assertContains(reviewed_winner, 'Ulasan dari Pemilik Barang')
+        self.assertContains(reviewed_winner, 'Tepat waktu')
+        self.assertTrue(offer.is_selected)

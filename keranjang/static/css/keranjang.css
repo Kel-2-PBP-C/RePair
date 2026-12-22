@@ -140,8 +140,16 @@
     text-decoration: underline;
 }
 
-.cart-status {
+.cart-status-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
     margin: 0 0 12px;
+}
+
+.cart-status {
+    margin: 0;
     padding: 4px 10px;
     border-radius: 999px;
     background: #edf3e5;
@@ -150,6 +158,12 @@
     font-weight: 700;
     letter-spacing: .04em;
     text-transform: uppercase;
+}
+
+.cart-status-offered {
+    border: 1px solid #b6dec5;
+    background: #e3f4ea;
+    color: #0d5c31;
 }
 
 .cart-status-negotiating {

@@ -6,6 +6,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from accounts.models import Profile
 from barter_details.models import Barter, Bid
+from keranjang.models import CartItem
 from profile_post.models import BarterOffer, BarterReview
 
 
@@ -110,6 +111,9 @@ class BarterBidApiIntegrationTests(APITestCase):
         self.assertEqual(offer.offerer_contact, "@bidder_wa")
         self.barter.refresh_from_db()
         self.assertTrue(self.barter.is_profile_post)
+        self.assertTrue(
+            CartItem.objects.filter(user=self.bidder, barter=self.barter).exists()
+        )
 
     def test_bidder_without_contact_or_profile_never_exposes_email(self):
         client, csrf = self.session_client(self.other)
@@ -264,14 +268,44 @@ class BarterBidApiIntegrationTests(APITestCase):
         self.assertEqual(offer.offered_item_title, "Legacy Item")
         self.assertEqual(offer.offerer_contact, "@bidder_wa")
 
-    def test_patch_delete_and_reject_bid_sync_matching_offer(self):
-        web_offer = BarterOffer.objects.create(
-            post=self.barter,
-            offerer=self.bidder,
-            offered_item_title="Web Offer",
-            offered_item_description="Submitted on web",
-            offerer_contact="@bidder_wa",
+    def test_duplicate_bid_returns_409_and_allows_rebid_after_rejection(self):
+        bidder_client, bidder_csrf = self.session_client(self.bidder)
+        first = bidder_client.post(
+            self.bids_url,
+            self.bid_payload(replacement_item="API Offer"),
+            format="json",
+            HTTP_X_CSRFTOKEN=bidder_csrf,
         )
+        self.assertEqual(first.status_code, 201)
+
+        duplicate = bidder_client.post(
+            self.bids_url,
+            self.bid_payload(replacement_item="Duplicate Offer"),
+            format="json",
+            HTTP_X_CSRFTOKEN=bidder_csrf,
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(
+            duplicate.data["detail"],
+            "Kamu sudah mengajukan penawaran untuk barang ini. Gunakan Ubah Penawaran.",
+        )
+        self.assertEqual(Bid.objects.count(), 1)
+        self.assertEqual(BarterOffer.objects.count(), 1)
+
+        owner_client, owner_csrf = self.session_client(self.owner)
+        owner_client.post(
+            reverse("barter_details:barter_details_api:bid-reject", args=[first.data["id"]]),
+            HTTP_X_CSRFTOKEN=owner_csrf,
+        )
+        rebid = bidder_client.post(
+            self.bids_url,
+            self.bid_payload(replacement_item="Rebid Offer"),
+            format="json",
+            HTTP_X_CSRFTOKEN=bidder_csrf,
+        )
+        self.assertEqual(rebid.status_code, 201)
+
+    def test_patch_delete_and_reject_bid_sync_matching_offer(self):
         bidder_client, bidder_csrf = self.session_client(self.bidder)
         created = bidder_client.post(
             self.bids_url,
@@ -279,6 +313,7 @@ class BarterBidApiIntegrationTests(APITestCase):
             format="json",
             HTTP_X_CSRFTOKEN=bidder_csrf,
         )
+        self.assertEqual(created.status_code, 201)
         bid_id = created.data["id"]
 
         patched = bidder_client.patch(
@@ -305,7 +340,6 @@ class BarterBidApiIntegrationTests(APITestCase):
         self.assertFalse(
             BarterOffer.objects.filter(offered_item_title="API Offer Edited").exists()
         )
-        self.assertTrue(BarterOffer.objects.filter(pk=web_offer.pk).exists())
 
         second = bidder_client.post(
             self.bids_url,
@@ -326,6 +360,98 @@ class BarterBidApiIntegrationTests(APITestCase):
         self.assertEqual(reject_res.data["status"], Bid.Status.REJECTED)
         offer_to_reject.refresh_from_db()
         self.assertFalse(offer_to_reject.is_selected)
+
+    def test_barter_detail_api_exposes_offer_cart_winner_and_review_state(self):
+        detail_url = reverse(
+            "barter_details:barter_details_api:barter-detail",
+            args=[self.barter.pk],
+        )
+
+        anon_res = APIClient().get(detail_url)
+        self.assertEqual(anon_res.status_code, 200)
+        self.assertFalse(anon_res.data["in_cart"])
+        self.assertFalse(anon_res.data["user_has_offered"])
+        self.assertFalse(anon_res.data["is_selected_offerer"])
+        self.assertIsNone(anon_res.data["my_offer"])
+        self.assertIsNone(anon_res.data["selected_offer"])
+        self.assertIsNone(anon_res.data["reviews"])
+
+        legacy_offer = BarterOffer.objects.create(
+            post=self.barter,
+            offerer=self.bidder,
+            offered_item_title="Legacy Web Offer",
+            offered_item_description="Created via web",
+            offered_item_location="Kota Bogor, Jawa Barat",
+            offered_item_location_code="32.71",
+            offered_item_category="elektronik",
+            offered_item_condition=Bid.ConditionChoices.GOOD,
+            offerer_contact="@bidder_wa",
+        )
+        bidder_client, bidder_csrf = self.session_client(self.bidder)
+        after_legacy = bidder_client.get(detail_url)
+        self.assertEqual(after_legacy.status_code, 200)
+        self.assertFalse(after_legacy.data["in_cart"])
+        self.assertTrue(after_legacy.data["user_has_offered"])
+        self.assertFalse(after_legacy.data["is_selected_offerer"])
+        self.assertIsNotNone(after_legacy.data["my_offer"])
+        backfilled_id = after_legacy.data["my_offer"]["id"]
+        self.assertIsInstance(backfilled_id, str)
+        self.assertEqual(after_legacy.data["my_offer"]["replacement_item"], "Legacy Web Offer")
+        self.assertEqual(after_legacy.data["my_offer"]["status"], Bid.Status.PENDING)
+        self.assertIsNone(after_legacy.data["selected_offer"])
+        self.assertIsNone(after_legacy.data["reviews"])
+
+        CartItem.objects.create(user=self.bidder, barter=self.barter)
+        legacy_offer.is_selected = True
+        legacy_offer.save(update_fields=["is_selected"])
+        self.barter.status = Barter.StatusChoices.NEGOTIATING
+        self.barter.is_profile_post = True
+        self.barter.save(update_fields=["status", "is_profile_post"])
+
+        neg_winner = bidder_client.get(detail_url)
+        self.assertTrue(neg_winner.data["in_cart"])
+        self.assertFalse(neg_winner.data["user_has_offered"])
+        self.assertTrue(neg_winner.data["is_selected_offerer"])
+        self.assertEqual(neg_winner.data["selected_offer"]["id"], legacy_offer.pk)
+        self.assertEqual(neg_winner.data["selected_offer"]["offerer_contact"], "@bidder_wa")
+        self.assertIsNone(neg_winner.data["reviews"])
+
+        other_client = self.token_client(self.other)
+        neg_other = other_client.get(detail_url)
+        self.assertFalse(neg_other.data["is_selected_offerer"])
+        self.assertIsNone(neg_other.data["selected_offer"])
+        self.assertIsNone(neg_other.data["reviews"])
+
+        self.barter.status = Barter.StatusChoices.BARTERED
+        self.barter.save(update_fields=["status"])
+        BarterReview.objects.create(
+            post=self.barter,
+            reviewer=self.bidder,
+            reviewee=self.owner,
+            role=BarterReview.RoleChoices.OFFERER_TO_OWNER,
+            rating=5,
+            comment="Mantap",
+        )
+        bartered_winner = bidder_client.get(detail_url)
+        self.assertEqual(
+            bartered_winner.data["reviews"],
+            {"to_offerer": None, "to_owner": {"rating": 5, "comment": "Mantap"}},
+        )
+        owner_client, _ = self.session_client(self.owner)
+        bartered_owner = owner_client.get(detail_url)
+        self.assertEqual(bartered_owner.data["selected_offer"]["id"], legacy_offer.pk)
+        self.assertEqual(
+            bartered_owner.data["reviews"],
+            {"to_offerer": None, "to_owner": {"rating": 5, "comment": "Mantap"}},
+        )
+
+        duplicate_after_legacy = bidder_client.post(
+            self.bids_url,
+            self.bid_payload(),
+            format="json",
+            HTTP_X_CSRFTOKEN=bidder_csrf,
+        )
+        self.assertEqual(duplicate_after_legacy.status_code, 400)
 
     def test_bid_list_filters_and_exposes_bidder_fields(self):
         bidder_client, bidder_csrf = self.session_client(self.bidder)
