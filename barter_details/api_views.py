@@ -8,7 +8,11 @@ from rest_framework.decorators import (api_view, authentication_classes, permiss
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from barter_details.bid_serializer import BidSerializer
+from barter_details.bid_serializer import (
+    BidSerializer,
+    create_offer_from_bid,
+    find_matching_offer,
+)
 from barter_details.models import Barter, Bid
 from rest_framework.permissions import AllowAny
 from barter_details.barter_serializer import BarterSerializer, owner_data
@@ -20,7 +24,7 @@ AUTH_CLASSES = [TokenAuthentication, SessionAuthentication]
 def _visible_bids(user):
     """Bid yang boleh dilihat user: bid miliknya, atau bid masuk ke barangnya."""
     return (
-        Bid.objects.select_related("target", "bidder")
+        Bid.objects.select_related("target", "bidder", "bidder__profile")
         .filter(Q(bidder=user) | Q(target__owner=user))
         .order_by("-created_at")
     )
@@ -49,7 +53,8 @@ def bid_list(request):
 
     serializer = BidSerializer(data=request.data, context={"request": request})
     serializer.is_valid(raise_exception=True)
-    serializer.save()
+    with transaction.atomic():
+        serializer.save()
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -74,7 +79,11 @@ def bid_detail(request, pk):
         )
 
     if request.method == "DELETE":
-        bid.delete()
+        with transaction.atomic():
+            matching_offer = find_matching_offer(bid)
+            if matching_offer is not None:
+                matching_offer.delete()
+            bid.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     serializer = BidSerializer(
@@ -115,9 +124,22 @@ def _respond_to_bid(request, pk, new_status):
                 target=barter, status=Bid.Status.PENDING,
             ).exclude(pk=bid.pk).update(status=Bid.Status.REJECTED)
 
+            matching_offer = find_matching_offer(bid, fallback=True)
+            if matching_offer is None:
+                matching_offer = create_offer_from_bid(bid)
+            barter.offers.update(is_selected=False)
+            matching_offer.is_selected = True
+            matching_offer.save(update_fields=["is_selected"])
+
             barter.status = Barter.StatusChoices.BARTERED
             barter.completed_at = timezone.now()
-            barter.save(update_fields=["status", "completed_at", "updated_at"])
+            barter.is_profile_post = True
+            barter.save(update_fields=["status", "completed_at", "is_profile_post", "updated_at"])
+        else:
+            matching_offer = find_matching_offer(bid)
+            if matching_offer is not None and matching_offer.is_selected:
+                matching_offer.is_selected = False
+                matching_offer.save(update_fields=["is_selected"])
 
     return Response(BidSerializer(bid, context={"request": request}).data)
 
