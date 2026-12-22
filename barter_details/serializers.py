@@ -22,9 +22,7 @@ class BarterSerializer(serializers.ModelSerializer):
             'title',
             'description',
             'condition',
-            'condition_percentage',
             'status',
-            'item_year',
             'item_replacement',
             'item_location',
             'created_at',
@@ -36,12 +34,9 @@ class BarterSerializer(serializers.ModelSerializer):
             'created_at',
             'updated_at',
         ]
-        # Sama dengan form web (add_items/forms.py di main): foto, tahun, dan
-        # persentase kondisi wajib diisi walaupun di model boleh kosong.
         extra_kwargs = {
             'thumbnail': {'required': True, 'allow_blank': False},
-            'item_year': {'required': True, 'allow_null': False},
-            'condition_percentage': {'required': True, 'allow_null': False},
+            'condition': {'required': True},
         }
 
     def get_is_owner(self, obj):

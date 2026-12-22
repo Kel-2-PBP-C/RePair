@@ -22,9 +22,7 @@ def valid_data(**overrides):
         'title': 'Jakun UI',
         'description': 'Jaket Kuning',
         'thumbnail': 'https://img.lazcdn.com/g/ff/kf/S1d679a22be3b4a65bc6d6565a9b3f030j.jpg_720x720q80.jpg',
-        'item_year': '2025',
         'condition': Barter.ConditionChoices.GOOD,
-        'condition_percentage': '78',
         'item_location': 'Depok',
         'item_replacement': 'Jamal ITB',
     }
@@ -49,30 +47,20 @@ class BaseTestCase(TestCase):
 class BarterFormTests(TestCase):
     def test_valid_form(self):
         self.assertTrue(BarterForm(data=valid_data()).is_valid())
- 
+
     def test_item_replacement_is_optional(self):
         form = BarterForm(data=valid_data(item_replacement=''))
         self.assertTrue(form.is_valid(), form.errors)
- 
-    def test_year_below_1900_invalid(self):
-        form = BarterForm(data=valid_data(item_year=1899))
-        self.assertFalse(form.is_valid())
-        self.assertIn('item_year', form.errors)
- 
-    def test_year_in_future_invalid(self):
-        form = BarterForm(data=valid_data(item_year=date.today().year + 1))
-        self.assertFalse(form.is_valid())
-        self.assertIn('item_year', form.errors)
- 
-    def test_year_boundaries_valid(self):
-        for year in (1900, date.today().year):
-            with self.subTest(year=year):
-                self.assertTrue(BarterForm(data=valid_data(item_year=year)).is_valid())
+
+    def test_form_excludes_percentage_and_year_fields(self):
+        form = BarterForm()
+        self.assertNotIn('condition_percentage', form.fields)
+        self.assertNotIn('item_year', form.fields)
 
     def test_required_fields(self):
         form = BarterForm(data={})
         self.assertFalse(form.is_valid())
-        for field in ('title', 'description', 'thumbnail', 'item_year', 'condition', 'item_location'):
+        for field in ('title', 'description', 'thumbnail', 'condition', 'item_location'):
             with self.subTest(field=field):
                 self.assertIn(field, form.errors)
         
@@ -129,13 +117,12 @@ class CreateBarterAjaxViewTests(BaseTestCase):
         self.assertIn('title', response.json()['errors'])
         self.assertEqual(Barter.objects.count(), 0)
  
-    def test_invalid_year_returns_400(self):
+    def test_invalid_condition_returns_400(self):
         self.login()
-        response = self.client.post(reverse(self.url_name), valid_data(item_year=1800))
+        response = self.client.post(reverse(self.url_name), valid_data(condition='BROKEN'))
         self.assertEqual(response.status_code, 400)
         errors = response.json()['errors']
-        self.assertIn('item_year', errors)
-        self.assertEqual(errors['item_year'][0]['message'], 'Tahun tidak valid')
+        self.assertIn('condition', errors)
     
 class EditBarterViewTest(BaseTestCase):
     def setUp(self):
@@ -196,7 +183,7 @@ class EditBarterAjaxTests(BaseTestCase):
         self.barter.refresh_from_db()
         self.assertEqual(self.barter.title, 'Jakang Arung')
         self.assertEqual(self.barter.condition, Barter.ConditionChoices.GOOD)
-        self.assertEqual(self.barter.condition_percentage, 78)
+        self.assertIsNone(self.barter.condition_percentage)
         self.assertEqual(self.barter.category, 'pakaian')
         self.assertEqual(self.barter.location_code, '32.76')
         self.assertFalse(self.barter.is_profile_post)
@@ -230,7 +217,7 @@ class EditBarterAjaxTests(BaseTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('title', response.json()['errors'])
         self.barter.refresh_from_db()
-        self.assertEqual(self.barter.item_year, 2025)
+        self.assertIsNone(self.barter.item_year)
 
 class DeleteBarterAjaxTests(BaseTestCase):
     def setUp(self):
