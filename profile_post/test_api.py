@@ -386,6 +386,35 @@ class ProfilePostRestApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_only_selected_offerer_can_submit_a_valid_owner_review(self):
+        post = self.make_post(status=Barter.StatusChoices.BARTERED)
+        BarterOffer.objects.create(
+            post=post,
+            offerer=self.other_user,
+            offered_item_title='Offered item',
+            offered_item_description='An offer description',
+            is_selected=True,
+        )
+        review_url = reverse('profile_post_api:posts-reviews', args=[post.pk])
+        stranger = User.objects.create_user(username='review-stranger', password='password')
+
+        self.client.force_authenticate(stranger)
+        self.assertEqual(self.client.post(review_url, {'rating': 4}).status_code, 404)
+
+        self.client.force_authenticate(self.other_user)
+        for rating in ('', 'not-a-rating', 6):
+            with self.subTest(rating=rating):
+                response = self.client.post(review_url, {'rating': rating}, format='json')
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('rating', response.data)
+
+        self.assertFalse(
+            BarterReview.objects.filter(
+                post=post,
+                role=BarterReview.RoleChoices.OFFERER_TO_OWNER,
+            ).exists()
+        )
+
     def test_selected_offerer_can_review_non_profile_post_barter_via_token_or_session(self):
         barter = self.make_post(
             is_profile_post=False,
